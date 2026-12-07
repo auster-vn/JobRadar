@@ -8,7 +8,8 @@ from sqlalchemy import text
 
 from api.core.database import session_factory
 from api.main import app
-from api.models import UserProfile
+from api.models import Company, Job, ScrapeBatch, UserProfile
+from api.routers import analytics
 from api.services.job_experience_backfill import backfill_job_experience
 from api.services.job_title_backfill import backfill_job_titles
 from api.services.profile_security import load_cv_text, set_profile_owner
@@ -34,6 +35,14 @@ async def test_authenticated_user_workflow(monkeypatch: pytest.MonkeyPatch) -> N
         assert topcv_jobs.json()["data"]
         assert all(job["platform"] == "topcv" for job in topcv_jobs.json()["data"])
         assert (await client.get("/api/jobs?platform=unsupported")).status_code == 422
+        for filters in (
+            {"skill": "Python"},
+            {"location": "Ho Chi Minh City"},
+            {"query": "CI Fixture"},
+        ):
+            response = await client.get("/api/jobs", params=filters)
+            assert response.status_code == 200
+            assert response.json()["pagination"]["total_count"] >= 1
         jobs = (await client.get("/api/jobs?limit=1")).json()["data"]
         assert (await client.get("/api/jobs/trending?limit=5")).status_code == 200
         if jobs:
@@ -366,3 +375,82 @@ async def test_repeat_scrape_cannot_erase_disclosed_salary_or_move_posting_forwa
                         text("DELETE FROM companies WHERE id = :company_id"),
                         {"company_id": deleted["company_id"]},
                     )
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio(loop_scope="module")
+async def test_market_reports_only_include_open_non_demo_jobs() -> None:
+    now = datetime.now(UTC)
+    yesterday = now - timedelta(days=1)
+    tomorrow = now + timedelta(days=1)
+    async with session_factory() as session:
+        # Shadow the seeded tables for this transaction so totals are deterministic.
+        await session.execute(text("CREATE TEMP TABLE jobs (LIKE public.jobs INCLUDING DEFAULTS)"))
+        await session.execute(
+            text("CREATE TEMP TABLE companies (LIKE public.companies INCLUDING DEFAULTS)")
+        )
+        await session.execute(
+            text("CREATE TEMP TABLE scrape_batches (LIKE public.scrape_batches INCLUDING DEFAULTS)")
+        )
+        empty = await analytics.market_overview(session)
+        assert empty["active_jobs"] == empty["average_salary_sample_size"] == 0
+        assert empty["average_salary"] is None and empty["last_successful_scrape_at"] is None
+
+        employer = Company(name="Employer", name_normalized="employer", company_type="product")
+        session.add(employer)
+        await session.flush()
+        for num, (platform, posted, expires, active, salary_max) in enumerate(
+            [
+                ("itviec", yesterday, tomorrow, True, 30_000_000),
+                ("topcv", yesterday, None, True, 30_000_000),
+                ("vietnamworks", yesterday, tomorrow, True, None),
+                ("demo", yesterday, tomorrow, True, 90_000_000),
+                ("itviec", yesterday, yesterday, True, 90_000_000),
+                ("itviec", tomorrow, None, True, 90_000_000),
+                ("topcv", yesterday, None, False, 90_000_000),
+            ]
+        ):
+            session.add(
+                Job(
+                    company_id=employer.id,
+                    platform=platform,
+                    platform_job_id=str(num),
+                    title="Dev",
+                    posted_at=posted,
+                    expires_at=expires,
+                    is_active=active,
+                    skills_required=["SQL"],
+                    salary_min=10_000_000,
+                    salary_max=salary_max,
+                    salary_currency="VND",
+                )
+            )
+        for platform, status, finished in [
+            ("topcv", "completed", yesterday),
+            ("demo", "completed", now),
+            ("itviec", "partial", now),
+            ("vietnamworks", "failed", now),
+        ]:
+            session.add(ScrapeBatch(platform=platform, status=status, completed_at=finished))
+        await session.flush()
+
+        assert await analytics.market_overview(session) == {
+            "active_jobs": 3,
+            "companies": 1,
+            "new_this_week": 3,
+            "average_salary": 20_000_000,
+            "average_salary_sample_size": 2,
+            "last_successful_scrape_at": yesterday,
+        }
+        [skill] = await analytics.skill_demand(session)
+        assert (skill.skill, skill.job_count) == ("SQL", 3)
+        [trend] = await analytics.trending_skills(session)
+        [hiring] = await analytics.hiring_trends(session)
+        assert trend["current_jobs"] == hiring["current_jobs"] == 3
+        for rows in (
+            await analytics.salary_by_skill(session),
+            await analytics.salary_by_company_type(session),
+        ):
+            [segment] = rows
+            assert segment["sample_size"] == 3
+            assert segment["median_salary"] == 20_000_000

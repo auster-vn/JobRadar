@@ -13,6 +13,7 @@ type Result = {
   currency: string;
   source: string;
   sources: string[];
+  period_start: string | null;
   period_end: string | null;
 };
 const millions = (value: number) => `${Math.round(value / 100_000) / 10}M`;
@@ -128,32 +129,33 @@ export function SalaryCalculator() {
       <section className="panel salary-result" aria-live="polite">
         {result ? (
           <>
-            <p>Mức lương ước tính</p>
+            <p>{result.source === "market_quantiles" ? "Trung vị lương quan sát" : result.source === "published_salary_model" ? "Ước tính từ mô hình" : "Ước tính theo quy tắc"}</p>
             <div className="salary-number">
               <strong>{millions(result.salary_estimate)}</strong>
               <span>{result.currency} / tháng</span>
             </div>
             <div className="salary-range">
               <div>
-                <span>P25</span>
+                <span>{result.source === "market_quantiles" ? "P25" : "Cận dưới ước tính"}</span>
                 <strong>{millions(result.salary_p25)}</strong>
               </div>
               <div>
-                <span>Trung vị</span>
+                <span>{result.source === "market_quantiles" ? "Trung vị" : "Ước tính"}</span>
                 <strong>{millions(result.salary_estimate)}</strong>
               </div>
               <div>
-                <span>P75</span>
+                <span>{result.source === "market_quantiles" ? "P75" : "Cận trên ước tính"}</span>
                 <strong>{millions(result.salary_p75)}</strong>
               </div>
             </div>
             <small>
               {result.source === "market_quantiles"
-                ? `Dựa trên ${result.sample_size} quan sát công khai${result.period_end ? `, cập nhật đến ${monthYear(result.period_end)}` : ""}.`
+                ? `Dựa trên ${result.sample_size} quan sát công khai${result.sample_size < 20 ? " (mẫu nhỏ)" : ""}${result.period_start ? ", từ "+monthYear(result.period_start) : ""}${result.period_end ? `, cập nhật đến ${monthYear(result.period_end)}` : ""}.`
                 : result.source === "published_salary_model"
                   ? "Ước tính từ mô hình lương đã công bố."
                   : `Ước tính tham khảo theo cấp độ và kinh nghiệm. Có ${result.sample_size} quan sát phù hợp.`}
             </small>
+            {result.source === "market_quantiles" && <small>Nguồn: {result.sources.join(", ")}. Bộ lọc phân vị gồm chức danh, cấp độ và địa điểm.</small>}
           </>
         ) : (
           <div className="result-placeholder">

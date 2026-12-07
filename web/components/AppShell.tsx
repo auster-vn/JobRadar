@@ -15,6 +15,7 @@ const explore = [
   {href: "/salary", label: "Mức lương", icon: WalletCards},
 ];
 const personal = [
+  {href: "/reports", label: "Báo cáo tuyển dụng", icon: ChartNoAxesCombined},
   {href: "/alerts", label: "Thông báo", icon: Bell},
   {href: "/profile", label: "Hồ sơ", icon: CircleUserRound},
 ];

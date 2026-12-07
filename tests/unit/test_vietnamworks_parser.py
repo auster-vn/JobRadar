@@ -148,3 +148,28 @@ def test_structured_vnd_salary_round_trips_without_scientific_notation() -> None
     )
     assert jobs[0].salary_text == "15000000 - 30000000 VND"
     assert parse_salary(jobs[0].salary_text) == SalaryRange(15_000_000, 30_000_000, False)
+
+
+def test_mixed_feed_keeps_canonical_it_opening_and_skips_hidden_companies() -> None:
+    row = {
+        "jobId": 42,
+        "jobTitle": "Data Engineer",
+        "companyName": "VN Co",
+        "canonical": "data-engineer-789-42-jv",
+        "approvedOn": "2026-07-01",
+        "expiredOn": "2026-08-01",
+        "jobFunctionsV3": {"jobFunctionV3Name": "Data Engineer/Data Analyst/AI"},
+    }
+    jobs, pages = parse_search_response(
+        {
+            "meta": {"code": 200, "nbPages": 1},
+            "data": [
+                {**row, "companyName": ""},
+                {**row, "isOnline": False},
+                {**row, "jobFunctionsV3": {"jobFunctionV3Name": "Accounting"}},
+                row,
+            ],
+        }
+    )
+    assert pages == 1 and len(jobs) == 1
+    assert str(jobs[0].source_url) == "https://www.vietnamworks.com/data-engineer-789-42-jv"
