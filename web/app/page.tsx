@@ -20,9 +20,9 @@ export default async function DashboardPage() {
     getJobs(6), getMarketOverview(), getSkillDemand(6), getSalaryBands(),
   ]);
   const metrics = [
-    {label: "Tin đang mở", value: overview?.active_jobs, icon: BriefcaseBusiness, tone: "mint"},
+    {label: "Tin đang mở", value: overview?.active_jobs, icon: BriefcaseBusiness, tone: "clay"},
     {label: "Doanh nghiệp", value: overview?.companies, icon: Building2, tone: "blue"},
-    {label: "Tin mới trong 7 ngày", value: overview?.new_this_week, icon: CalendarPlus, tone: "violet"},
+    {label: "Tin mới trong 7 ngày", value: overview?.new_this_week, icon: CalendarPlus, tone: "sage"},
     {label: "Lương trung bình", value: overview?.average_salary == null ? null : overview.average_salary / 1_000_000,
       unit: "tr VND/tháng", icon: WalletCards, tone: "amber", sampleSize: overview?.average_salary_sample_size},
   ];
