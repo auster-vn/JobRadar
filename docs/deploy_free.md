@@ -100,3 +100,30 @@ Nguồn: [Render Free](https://render.com/docs/free),
 [Vercel Hobby](https://vercel.com/docs/plans/hobby),
 [Supabase pricing](https://supabase.com/pricing),
 [Upstash Redis pricing](https://upstash.com/pricing/redis).
+
+## Thu thập tin IT hằng ngày
+
+Tác vụ ChatGPT chạy lúc 07:15 theo giờ Việt Nam. Mỗi lượt đọc tối đa ba trang mỗi nguồn và kiểm tra tối đa 40 trang chi tiết cho từng nguồn ITviec và TopCV. VietnamWorks cung cấp dữ liệu có cấu trúc qua API tìm kiếm của họ. Collector áp dụng giới hạn tốc độ, robots.txt và kiểm tra thời hạn tuyển dụng. Giới hạn này ưu tiên tin ở các trang đầu.
+
+Để chạy thủ công từ thư mục gốc, dùng thư mục đầu ra mới cho mỗi lượt.
+
+~~~bash
+uv run --locked --with socksio==1.0.0 python -m scripts.daily_it_ingestion --out /tmp/jr-run-001
+~~~
+
+Collector xuất một giao dịch SQL cho mỗi nguồn. Tác vụ theo lịch áp dụng ba giao dịch qua kết nối Supabase của JobRadar. Khi vận hành bằng PostgreSQL CLI, dùng kết nối đã cấu hình bằng biến môi trường PG* hoặc PGSERVICE và chạy từng file với psql.
+
+~~~bash
+for board in itviec topcv vietnamworks; do
+  psql -X -v ON_ERROR_STOP=1 -f "/tmp/jr-run-001/$board.sql" || exit 1
+done
+~~~
+
+Mỗi giao dịch cập nhật công ty, bản ghi nguồn và tin tuyển dụng theo cặp khóa nền tảng–mã tin. File đã áp dụng có thể chạy lại với cùng batch ID. Chỉ đóng tin đã đến hạn của nguồn tương ứng. Nếu nguồn lỗi hoặc trả về toàn kết quả không xác minh được, collector trả mã 1. Vẫn áp dụng các file đã xuất để ghi nhận cả phần thành công lẫn phần lỗi. Kiểm tra kết quả từng nguồn bằng truy vấn sau.
+
+~~~sql
+SELECT platform, started_at, completed_at, status, jobs_found, jobs_new, jobs_updated, errors
+FROM public.scrape_batches
+ORDER BY started_at DESC
+LIMIT 12;
+~~~

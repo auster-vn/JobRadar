@@ -9,6 +9,13 @@ MAX_PAGES_PER_RUN = 10
 HITS_PER_PAGE = 50
 RETRIEVE_FIELDS = [
     "jobTitle",
+    "alias",
+    "canonical",
+    "jobFunctionsV3",
+    "isActive",
+    "isOnline",
+    "isApproved",
+    "salaryPeriodId",
     "salaryMax",
     "isSalaryVisible",
     "salaryMin",
@@ -63,7 +70,7 @@ class VietnamWorksScraper:
             page_jobs, available_pages = parse_search_response(payload)
             for job in page_jobs:
                 jobs[job.platform_job_id] = job
-            if not page_jobs:
+            if not payload["data"]:
                 break
             page += 1
         return list(jobs.values())
