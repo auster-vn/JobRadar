@@ -54,3 +54,27 @@ def test_missing_deadline_or_non_it_role_is_skipped() -> None:
         update={"title": "IT Sales Executive", "expires_at": datetime(2026, 1, 3, tzinfo=UTC)}
     )
     assert record(unrelated, NOW) is None
+
+
+def test_json_ld_graph_and_list_fields() -> None:
+    job = posting()
+    html = (
+        '<script type="application/ld+json">'
+        + json.dumps(
+            {
+                "@graph": [
+                    {
+                        "@type": ["Thing", "JobPosting"],
+                        "title": job.title,
+                        "hiringOrganization": {"name": job.company_name},
+                        "datePosted": "2026-01-01",
+                        "validThrough": "2026-01-31",
+                        "skills": ["Java", "SQL", None],
+                    }
+                ]
+            }
+        )
+        + "</script>"
+    )
+    detail = verified_detail(job, html)
+    assert detail is not None and detail.skills == ["Java", "SQL"]

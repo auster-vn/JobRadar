@@ -1,0 +1,211 @@
+{
+  "sql": "-- Serialize daily imports and manual replays. The same file has a stable batch ID.\nSELECT pg_advisory_xact_lock(849413611);\nCREATE TEMP TABLE jr_batch ON COMMIT DROP AS\nSELECT (doc->>'id')::uuid AS id, doc->>'source' AS source,\n       (doc->>'started')::timestamptz AS started, (doc->>'errors')::int AS errors, doc->'rows' AS rows\nFROM (SELECT convert_from(decode('ENCODED_JOB_BATCH','base64'),'UTF8')::jsonb AS doc) b;\n\nCREATE TEMP TABLE jr_input ON COMMIT DROP AS\nSELECT b.source, b.started, r.*, j.id IS NULL AS is_new\nFROM jr_batch b CROSS JOIN LATERAL jsonb_to_recordset(b.rows) AS r(\n  platform_job_id text, source_url text, title text, title_normalized text, job_level text,\n  company_name text, company_key text, location text[], skills text[], job_type text,\n  posted_at timestamptz, expires_at timestamptz, salary_text text, salary_min numeric, salary_max numeric,\n  salary_negotiable boolean, experience_years_min int, experience_years_max int)\nLEFT JOIN public.jobs j ON (j.platform,j.platform_job_id)=(b.source,r.platform_job_id)\nLEFT JOIN public.raw_jobs old ON (old.platform,old.platform_job_id)=(b.source,r.platform_job_id)\nWHERE NOT EXISTS (SELECT FROM public.scrape_batches done WHERE done.id=b.id)\n  AND (old.scraped_at IS NULL OR old.scraped_at <= b.started)\n  AND r.expires_at > now() AND r.posted_at <= now();\n\nINSERT INTO public.companies(name,name_normalized)\nSELECT DISTINCT ON (company_key) company_name,company_key FROM jr_input ORDER BY company_key,company_name\nON CONFLICT(name_normalized) DO NOTHING;\n\nINSERT INTO public.raw_jobs(platform,platform_job_id,raw_json,scraped_at,processed)\nSELECT source,platform_job_id,(to_jsonb(r) - 'is_new' - 'company_key') ||\n       jsonb_build_object('platform',source,'scraped_at',started),started,true FROM jr_input r\nON CONFLICT(platform,platform_job_id) DO UPDATE\nSET raw_json=excluded.raw_json, scraped_at=excluded.scraped_at, processed=true, error=NULL\nWHERE public.raw_jobs.scraped_at <= excluded.scraped_at;\n\nINSERT INTO public.jobs AS j(raw_job_id,platform,platform_job_id,source_url,company_id,title,\n  title_normalized,job_level,job_type,location,skills_required,skills_nice_to_have,\n  posted_at,expires_at,salary_min,salary_max,salary_currency,salary_negotiable,\n  experience_years_min,experience_years_max,is_active,description_cleaned)\nSELECT raw.id,r.source,r.platform_job_id,r.source_url,c.id,r.title,r.title_normalized,r.job_level,\n  r.job_type,r.location,r.skills,'{}',r.posted_at,r.expires_at,r.salary_min,r.salary_max,'VND',\n  r.salary_negotiable,r.experience_years_min,r.experience_years_max,true,\n  concat_ws(' · ',r.company_name,r.title,array_to_string(r.skills,', '))\nFROM jr_input r JOIN public.companies c ON c.name_normalized=r.company_key\nJOIN public.raw_jobs raw ON (raw.platform,raw.platform_job_id)=(r.source,r.platform_job_id)\nWHERE raw.scraped_at=r.started\nON CONFLICT(platform,platform_job_id) DO UPDATE SET\n  raw_job_id=excluded.raw_job_id, source_url=excluded.source_url, company_id=excluded.company_id,\n  title=excluded.title, title_normalized=excluded.title_normalized, job_level=coalesce(excluded.job_level,j.job_level),\n  location=excluded.location, job_type=coalesce(excluded.job_type,j.job_type),\n  skills_required=CASE WHEN cardinality(excluded.skills_required)>0 THEN excluded.skills_required ELSE j.skills_required END,\n  description_cleaned=coalesce(j.description_raw,excluded.description_cleaned),\n  posted_at=least(j.posted_at,excluded.posted_at),expires_at=excluded.expires_at,\n  salary_min=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_min ELSE excluded.salary_min END,\n  salary_max=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_max ELSE excluded.salary_max END,\n  salary_negotiable=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL\n    AND (j.salary_min IS NOT NULL OR j.salary_max IS NOT NULL) THEN j.salary_negotiable ELSE excluded.salary_negotiable END,\n  experience_years_min=coalesce(excluded.experience_years_min,j.experience_years_min),\n  experience_years_max=coalesce(excluded.experience_years_max,j.experience_years_max),\n  is_active=true,updated_at=now();\n\nUPDATE public.jobs SET is_active=false,updated_at=now()\nWHERE platform=(SELECT source FROM jr_batch) AND is_active AND expires_at <= now();\n\nINSERT INTO public.scrape_batches(id,platform,started_at,completed_at,jobs_found,jobs_new,jobs_updated,errors,status)\nSELECT id,source,started,now(),jsonb_array_length(rows),\n       (SELECT count(*) FROM jr_input WHERE is_new),(SELECT count(*) FROM jr_input WHERE NOT is_new),\n       errors,CASE WHEN errors=0 THEN 'completed' WHEN jsonb_array_length(rows)=0 THEN 'failed' ELSE 'partial' END\nFROM jr_batch ON CONFLICT(id) DO NOTHING;\nSELECT platform,jobs_found,jobs_new,jobs_updated,errors,status\nFROM public.scrape_batches WHERE id=(SELECT id FROM jr_batch);",
+  "roles": [
+    [
+      "\\b(front[ -]?end|fe|nhà phát triển phía trước)\\b|\\b(react(?:\\.?js)?|angular) developer\\b",
+      "Frontend Developer"
+    ],
+    [
+      "\\b(back[ -]?end|be|nhà phát triển phụ trợ|phát triển back[ -]?end)\\b|(?<!\\w)(java|\\.net|php|python|golang|node(?:\\.js)?|odoo|wordpress|sql|server) (developer|engineer)\\b|\\b(lập trình viên|chuyên viên lập trình) (java|\\.net|php|python|golang|node(?:\\.js)?|odoo)\\b",
+      "Backend Developer"
+    ],
+    [
+      "\\bfull[ -]?stack\\b|\\bnhà phát triển (stack đầy đủ|đầy đủ)\\b",
+      "Fullstack Developer"
+    ],
+    [
+      "\\b(devops|platform engineer)\\b",
+      "DevOps Engineer"
+    ],
+    [
+      "\\b(site reliability|sre)\\b",
+      "SRE"
+    ],
+    [
+      "\\b(data engineer|kỹ sư dữ liệu)\\b",
+      "Data Engineer"
+    ],
+    [
+      "\\b(data scient(?:ist|its)|nhà khoa học dữ liệu)\\b",
+      "Data Scientist"
+    ],
+    [
+      "\\bdata analyst\\b|\\bphân tích dữ liệu\\b",
+      "Data Analyst"
+    ],
+    [
+      "\\bbusiness analyst\\b|\\bphân tích nghiệp vụ\\b|\\bnhà phân tích kinh doanh\\b",
+      "Business Analyst"
+    ],
+    [
+      "\\b(machine learning|ml) engineer\\b|\\bkỹ sư (máy học|học máy)\\b",
+      "ML Engineer"
+    ],
+    [
+      "\\b(ai|artificial intelligence) engineer\\b|\\bkỹ sư (ai|trí tuệ nhân tạo)\\b",
+      "AI Engineer"
+    ],
+    [
+      "\\bflutter (developer|engineer)\\b",
+      "Mobile Developer (Flutter)"
+    ],
+    [
+      "\\breact[ .-]?native (developer|engineer)\\b",
+      "Mobile Developer (React Native)"
+    ],
+    [
+      "\\b(android|ios|mobile) (developer|engineer)\\b|\\bnhà phát triển (android|ios)\\b|\\bkỹ sư di động\\b|\\b(lập trình|lập trình viên) (mobile|android|ios)\\b",
+      "Mobile Developer"
+    ],
+    [
+      "\\b(security|cybersecurity) engineer\\b|\\bcyber ?security\\b|\\b(network security|security admin|penetration tester|pentester)\\b|\\bkỹ sư (an ninh mạng|bảo mật)\\b|\\bmạng (&|và) bảo mật\\b|\\bquản trị hệ thống bảo mật\\b",
+      "Security Engineer"
+    ],
+    [
+      "\\b(qa|quality assurance|software tester|tester|test engineer|manual tester)\\b|\\bkiểm thử( phần mềm)?\\b",
+      "QA Engineer"
+    ],
+    [
+      "\\b(solution|software|cloud) architect\\b",
+      "Solution Architect"
+    ],
+    [
+      "\\bproduct manager\\b",
+      "Product Manager"
+    ],
+    [
+      "\\b(product owner|chủ sở hữu sản phẩm)\\b",
+      "Product Owner"
+    ],
+    [
+      "\\b(quản lý sản phẩm|giám đốc sản phẩm)\\b",
+      "Product Manager"
+    ],
+    [
+      "\\b(scrum master|agile coach)\\b",
+      "Scrum Master"
+    ],
+    [
+      "\\b(game developer|game programmer|unity developer)\\b|\\b(phát triển game|phát triển trò chơi|nhà phát triển trò chơi|lập trình game)\\b|\\bunreal engine\\b",
+      "Game Developer"
+    ],
+    [
+      "\\bembedded(?: software| systems| linux)? (developer|engineer)\\b|\\bfirmware (developer|engineer)\\b|\\b(lập trình nhúng|phần mềm nhúng|kỹ sư nhúng)\\b",
+      "Embedded Engineer"
+    ],
+    [
+      "\\b(database administrator|dba|quản trị cơ sở dữ liệu)\\b",
+      "Database Administrator"
+    ],
+    [
+      "\\b(network engineer|kỹ sư mạng|quản trị mạng)\\b",
+      "Network Engineer"
+    ],
+    [
+      "\\b(system engineer|system administrator|kỹ sư hệ thống|quản trị(?: viên)? hệ thống)\\b",
+      "System Engineer"
+    ],
+    [
+      "\\b(it helpdesk|it support|hỗ trợ cntt|hỗ trợ kỹ thuật helpdesk)\\b",
+      "IT Support"
+    ],
+    [
+      "\\b(cloud engineer|kỹ sư (điện toán )?đám mây)\\b",
+      "Cloud Engineer"
+    ],
+    [
+      "\\b(project manager|it project manager|trình quản lý dự án|quản trị dự án)\\b|^quản lý dự án\\b|\\b(nhân viên|chuyên viên|kỹ sư|giám đốc) quản lý dự án\\b",
+      "Project Manager"
+    ],
+    [
+      "\\b(software developer|software engineer|web developer|kỹ sư phần mềm|phát triển phần mềm|lập trình web(?:site)?)\\b|^(developer|lập trình viên)\\b",
+      "Software Engineer"
+    ]
+  ],
+  "levels": [
+    [
+      "\\b(intern(?:ship)?|thực tập)\\b",
+      "intern"
+    ],
+    [
+      "\\b(fresher|graduate|mới tốt nghiệp)\\b",
+      "fresher"
+    ],
+    [
+      "\\b(jr\\.?|junior|sơ cấp)\\b",
+      "junior"
+    ],
+    [
+      "\\b(sr\\.?|senior|principal|staff|expert|cao cấp|chuyên gia)\\b",
+      "senior"
+    ],
+    [
+      "\\b(tech(?:nical)? lead|team lead|lead|leader|trưởng nhóm|lãnh đạo kỹ thuật)\\b",
+      "lead"
+    ],
+    [
+      "\\b(manager|head of|quản lý|trưởng phòng|phó phòng)\\b",
+      "manager"
+    ],
+    [
+      "\\b(director|vp of|vice president|giám đốc|cto|cio|ciso|chief (?:technology|information|security) officer)\\b",
+      "director"
+    ]
+  ],
+  "cities": {
+    "da nang": "Da Nang",
+    "danang": "Da Nang",
+    "ha noi": "Ha Noi",
+    "hanoi": "Ha Noi",
+    "hn": "Ha Noi",
+    "ho chi minh": "Ho Chi Minh",
+    "hcm": "Ho Chi Minh",
+    "hcmc": "Ho Chi Minh",
+    "sai gon": "Ho Chi Minh",
+    "thanh pho ho chi minh": "Ho Chi Minh",
+    "tp hcm": "Ho Chi Minh",
+    "tp ho chi minh": "Ho Chi Minh"
+  },
+  "tech": "developer|engineer|architect|analyst|devops|tester|phần mềm|phân tích nghiệp vụ|lập trình|an ninh|bảo mật|an toàn thông tin|công nghệ thông tin|kiểm thử|dữ liệu|quản trị (mạng|hệ thống)|\\b(it|cntt|sdet|soc|sap|qa|agile|product owner|scrum)\\b",
+  "exclude": "marketing|kinh doanh|\\bsales\\b|livestream|accountant|trợ lý|onsite japan|onsite in japan|vận hành máy|\\bcnc\\b|graphic design|quảng cáo|cửa hàng",
+  "functions": [
+    "Business/System Analysis",
+    "Data Engineer/Data Analyst/AI",
+    "Database Administration",
+    "Digital Transformation",
+    "IT Management",
+    "IT Product Management/Project Management",
+    "IT Support/Help Desk",
+    "QA/QC/Software Testing",
+    "Security",
+    "Software Developer",
+    "System/Cloud/DevOps Engineer"
+  ],
+  "fields": [
+    "jobTitle",
+    "alias",
+    "canonical",
+    "jobFunctionsV3",
+    "isActive",
+    "isOnline",
+    "isApproved",
+    "salaryPeriodId",
+    "salaryMax",
+    "isSalaryVisible",
+    "salaryMin",
+    "salaryCurrency",
+    "companyLogo",
+    "jobLevel",
+    "jobLevelId",
+    "jobId",
+    "approvedOn",
+    "expiredOn",
+    "workingLocations",
+    "companyName",
+    "skills",
+    "jobDescription",
+    "jobRequirement",
+    "prettySalary",
+    "typeWorkingId"
+  ]
+}

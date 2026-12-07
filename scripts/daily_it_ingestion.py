@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from datetime import UTC, date, datetime, time
+from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -62,8 +63,16 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
         except ValueError:
             continue
         candidates = obj if isinstance(obj, list) else [obj]
-        for node in candidates:
-            if not isinstance(node, dict) or node.get("@type") != "JobPosting":
+        graph = chain.from_iterable(
+            item["@graph"]
+            for item in candidates
+            if isinstance(item, dict) and isinstance(item.get("@graph"), list)
+        )
+        for node in chain(candidates, graph):
+            if not isinstance(node, dict):
+                continue
+            kind = node.get("@type")
+            if kind != "JobPosting" and not (isinstance(kind, list) and "JobPosting" in kind):
                 continue
             org = node.get("hiringOrganization") or {}
             if not isinstance(org, dict) or identity(str(org.get("name", ""))) != identity(
@@ -80,7 +89,11 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
             if not isinstance(posted, str) or not isinstance(expiry, str):
                 continue
             tags = node.get("skills")
-            skills = job.skills + (tags.split(",") if isinstance(tags, str) else [])
+            if isinstance(tags, str):
+                tags = tags.split(",")
+            skills = job.skills + (
+                [s for s in tags if isinstance(s, str)] if isinstance(tags, list) else []
+            )
             employment = {
                 "FULL_TIME": "full_time",
                 "PART_TIME": "part_time",
@@ -143,7 +156,26 @@ def record(job: RawJobValidator, seen: datetime) -> dict[str, object] | None:
     }
 
 
-async def collect(source: str, out: Path, pages: int, details: int) -> bool:
+def batch_sql(source: str, batch_id: uuid.UUID, payload: str, *, claimed: bool) -> str:
+    if source not in SOURCES:
+        raise ValueError("Unknown source")
+    hosted = Path(__file__).with_name("hosted")
+    sql = (hosted / "apply_job_batch.sql").read_text().replace("ENCODED_JOB_BATCH", payload)
+    if not claimed:
+        return sql
+    wrapper = (hosted / "apply_claimed_batch.sql").read_text()
+    return (
+        wrapper.replace("CLAIM_UUID", str(batch_id))
+        .replace("CLAIM_SOURCE", source)
+        .replace(
+            "BATCH_TRANSACTION_BODY", sql.strip().removeprefix("BEGIN;").removesuffix("COMMIT;")
+        )
+    )
+
+
+async def collect(
+    source: str, out: Path, pages: int, details: int, claim: uuid.UUID | None = None
+) -> bool:
     started = datetime.now(UTC)
     rows: dict[str, dict[str, object]] = {}
     errors = 0
@@ -155,13 +187,17 @@ async def collect(source: str, out: Path, pages: int, details: int) -> bool:
                 jobs = await TopCVScraper(client).scrape(pages)
             else:
                 jobs = await ITViecScraper(client).scrape(pages)
-            for job in jobs if source == "vietnamworks" else jobs[:details]:
+            remaining = details
+            for job in jobs:
                 if source != "vietnamworks":
                     if not TECH.search(job.title) or EXCLUDE.search(job.title):
                         continue
                     url = urlsplit(str(job.source_url))
                     if url.scheme != "https" or url.netloc != HOSTS[source]:
                         continue
+                    if remaining == 0:
+                        break
+                    remaining -= 1
                     try:
                         html = await client.get(url._replace(query="", fragment="").geturl())
                         detail = verified_detail(job, html)
@@ -184,8 +220,9 @@ async def collect(source: str, out: Path, pages: int, details: int) -> bool:
     if not rows and not errors:
         LOG.warning("%s returned no verifiable openings", source)
         errors = 1
+    batch_id = claim or uuid.uuid4()
     batch = {
-        "id": str(uuid.uuid4()),
+        "id": str(batch_id),
         "source": source,
         "started": started.isoformat(),
         "errors": errors,
@@ -193,8 +230,9 @@ async def collect(source: str, out: Path, pages: int, details: int) -> bool:
     }
     # Only base64 reaches the SQL literal, including when source text contains quotes.
     payload = base64.b64encode(json.dumps(batch, ensure_ascii=False).encode()).decode()
-    template = Path(__file__).with_name("hosted").joinpath("apply_job_batch.sql").read_text()
-    (out / f"{source}.sql").write_text(template.replace("ENCODED_JOB_BATCH", payload))
+    (out / f"{source}.sql").write_text(
+        batch_sql(source, batch_id, payload, claimed=claim is not None)
+    )
     LOG.info("%s batch=%s eligible=%d errors=%d", source, batch["id"], len(rows), errors)
     return not errors
 
@@ -204,10 +242,22 @@ async def main() -> int:
     parser.add_argument("--out", required=True, type=Path, help="New directory for this run")
     parser.add_argument("--pages", type=int, choices=range(1, 11), default=3)
     parser.add_argument("--details", type=int, choices=range(1, 101), default=40)
+    parser.add_argument("--claims", type=Path, help="JSON array returned by claim_cron_sources.sql")
     args = parser.parse_args()
+    selected: dict[str, uuid.UUID | None] = dict.fromkeys(SOURCES)
+    if args.claims:
+        claims = json.loads(args.claims.read_text())
+        if not isinstance(claims, list):
+            parser.error("--claims must contain an array")
+        selected = {}
+        for item in claims:
+            source = item["source"]
+            if source not in SOURCES or source in selected:
+                parser.error("Invalid or repeated source in claims")
+            selected[source] = uuid.UUID(item["attempt"])
     args.out.mkdir(parents=True, exist_ok=False)
     results = await asyncio.gather(
-        *(collect(s, args.out, args.pages, args.details) for s in SOURCES)
+        *(collect(s, args.out, args.pages, args.details, claim) for s, claim in selected.items())
     )
     return 0 if all(results) else 1
 
