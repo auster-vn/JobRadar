@@ -33,6 +33,8 @@ export type MarketOverview = {
   companies: number;
   new_this_week: number;
   average_salary: number | null;
+  average_salary_sample_size?: number;
+  last_successful_scrape_at?: string | null;
 };
 
 export type SkillDemand = {
