@@ -10,8 +10,9 @@ from sqlalchemy.orm import selectinload
 from api.core.config import get_settings
 from api.core.database import get_session
 from api.core.pagination import decode_cursor, encode_cursor
-from api.models import Job, JobEmbedding
+from api.models import Company, Job, JobEmbedding
 from api.schemas.jobs import JobDetail, JobPage, JobSummary, Pagination
+from nlp.location_normalizer import normalize_location
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -34,11 +35,20 @@ async def list_jobs(
     filters: list[ColumnElement[bool]] = [Job.is_active.is_(True)]
     if query:
         needle = f"%{query.strip()}%"
-        filters.append(or_(Job.title.ilike(needle), Job.description_cleaned.ilike(needle)))
+        filters.append(
+            or_(
+                Job.title.ilike(needle),
+                Job.description_cleaned.ilike(needle),
+                Job.company.has(Company.name.ilike(needle)),
+                func.array_to_string(Job.skills_required, ", ").ilike(needle),
+            )
+        )
     if level:
         filters.append(Job.job_level == level)
     if location:
-        filters.append(Job.location.contains([location]))
+        market = normalize_location(location)
+        places = [location, market] if market and market != location else [location]
+        filters.append(Job.location.overlap(places))
     if skill:
         filters.append(Job.skills_required.contains([skill]))
     if platform:
@@ -50,20 +60,28 @@ async def list_jobs(
     count_filters = list(filters)
     if cursor:
         parsed = decode_cursor(cursor)
-        filters.append(tuple_(Job.posted_at, Job.id) < (parsed.posted_at, parsed.job_id))
+        if parsed.posted_at is None:
+            filters.append(and_(Job.posted_at.is_(None), Job.id < parsed.job_id))
+        else:
+            filters.append(
+                or_(
+                    Job.posted_at.is_(None),
+                    tuple_(Job.posted_at, Job.id) < (parsed.posted_at, parsed.job_id),
+                )
+            )
 
     statement = (
         select(Job)
         .where(and_(*filters))
         .options(selectinload(Job.company))
-        .order_by(Job.posted_at.desc(), Job.id.desc())
+        .order_by(Job.posted_at.desc().nulls_last(), Job.id.desc())
         .limit(limit + 1)
     )
     jobs = list((await session.scalars(statement)).all())
     has_more = len(jobs) > limit
     page_items = jobs[:limit]
     next_cursor = None
-    if has_more and page_items and page_items[-1].posted_at:
+    if has_more and page_items:
         next_cursor = encode_cursor(page_items[-1].posted_at, page_items[-1].id)
 
     total = await session.scalar(select(func.count(Job.id)).where(and_(*count_filters)))

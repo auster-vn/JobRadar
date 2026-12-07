@@ -8,7 +8,7 @@ Beat, embedding, ML API hoặc gửi alert tự động trên cloud.
 
 - Web: https://jobradar-demo.vercel.app
 - API: https://jobradar-api-free.onrender.com
-- Supabase: project `jobradar`, Singapore; kết nối Session pooler qua TLS.
+- Supabase: project `kjlktzdbyobfwgvggwmx`, Tokyo; kết nối Session pooler qua TLS.
 - Upstash: database `jobradar-demo`, Free, không tự nâng cấp.
 - Dữ liệu khởi tạo: 64 tin có nhãn Demo và 3.208 bản ghi lương từ sáu snapshot.
 

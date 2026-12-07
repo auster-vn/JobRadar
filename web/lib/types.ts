@@ -51,4 +51,5 @@ export type SalaryBand = {
   median: number;
   p75: number;
   currency: string;
+  period_end: string | null;
 };

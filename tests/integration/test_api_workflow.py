@@ -34,6 +34,14 @@ async def test_authenticated_user_workflow(monkeypatch: pytest.MonkeyPatch) -> N
         assert topcv_jobs.json()["data"]
         assert all(job["platform"] == "topcv" for job in topcv_jobs.json()["data"])
         assert (await client.get("/api/jobs?platform=unsupported")).status_code == 422
+        for filters in (
+            {"skill": "Python"},
+            {"location": "Ho Chi Minh City"},
+            {"query": "CI Fixture"},
+        ):
+            response = await client.get("/api/jobs", params=filters)
+            assert response.status_code == 200
+            assert response.json()["pagination"]["total_count"] >= 1
         jobs = (await client.get("/api/jobs?limit=1")).json()["data"]
         assert (await client.get("/api/jobs/trending?limit=5")).status_code == 200
         if jobs:
