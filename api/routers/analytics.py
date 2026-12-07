@@ -21,7 +21,7 @@ async def skill_demand(
             WITH monthly AS (
               SELECT skill, date_trunc('month', posted_at) AS month, count(*) AS job_count
               FROM jobs, unnest(skills_required) AS skill
-              WHERE is_active = true AND posted_at >= now() - interval '3 months'
+              WHERE is_active = true AND posted_at >= now() - interval '90 days'
               GROUP BY skill, date_trunc('month', posted_at)
             ), totals AS (
               SELECT skill, sum(job_count)::int AS total,
@@ -32,12 +32,12 @@ async def skill_demand(
               FROM monthly GROUP BY skill
             )
             SELECT skill, total AS job_count,
-              row_number() OVER (ORDER BY total DESC)::int AS demand_rank,
+              row_number() OVER (ORDER BY total DESC, skill)::int AS demand_rank,
               round(
-                (current_count - previous_count)::numeric
+                (coalesce(current_count, 0) - previous_count)::numeric
                 / nullif(previous_count, 0) * 100, 1
               )::float AS mom_growth_pct
-            FROM totals ORDER BY total DESC LIMIT :limit
+            FROM totals ORDER BY total DESC, skill LIMIT :limit
             """
         ),
         {"limit": limit},
@@ -58,7 +58,8 @@ async def market_overview(session: Session) -> dict[str, object]:
                     WHERE is_active AND posted_at >= now() - interval '7 days'
                   ) AS new_this_week,
                   round(avg((salary_min + salary_max) / 2) FILTER (
-                    WHERE is_active AND salary_min IS NOT NULL AND salary_max IS NOT NULL
+                    WHERE is_active AND salary_currency = 'VND'
+                      AND salary_min IS NOT NULL AND salary_max IS NOT NULL
                   ))::bigint AS average_salary
                 FROM jobs
                 """

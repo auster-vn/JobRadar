@@ -31,6 +31,7 @@ export function SalaryCalculator() {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setResult(null);
     const data = new FormData(event.currentTarget);
     try {
       setResult(
@@ -132,10 +133,6 @@ export function SalaryCalculator() {
               <strong>{millions(result.salary_estimate)}</strong>
               <span>{result.currency} / tháng</span>
             </div>
-            <div className="salary-scale">
-              <span style={{ left: "30%" }} />
-              <i style={{ left: "52%" }} />
-            </div>
             <div className="salary-range">
               <div>
                 <span>P25</span>
@@ -153,7 +150,9 @@ export function SalaryCalculator() {
             <small>
               {result.source === "market_quantiles"
                 ? `Dựa trên ${result.sample_size} quan sát công khai${result.period_end ? `, cập nhật đến ${monthYear(result.period_end)}` : ""}.`
-                : `Ước tính cold-start; hiện chỉ có ${result.sample_size} mẫu so sánh phù hợp.`}
+                : result.source === "published_salary_model"
+                  ? "Ước tính từ mô hình lương đã công bố."
+                  : `Ước tính tham khảo theo cấp độ và kinh nghiệm. Có ${result.sample_size} quan sát phù hợp.`}
             </small>
           </>
         ) : (

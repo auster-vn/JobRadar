@@ -12,7 +12,7 @@ export default function Icon() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#176b4d",
+        background: "#a54c35",
         color: "white",
         borderRadius: 6,
         fontSize: 18,

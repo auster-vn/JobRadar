@@ -7,6 +7,8 @@ import {
   CircleUserRound,
   Gauge,
   Menu,
+  Moon,
+  Sun,
   Radar,
   Search,
   WalletCards,
@@ -45,32 +47,37 @@ export function AppShell({children}: {children: ReactNode}) {
           {navigation.map(({href, label, icon: Icon}) => {
             const active = href === "/" ? pathname === href : pathname.startsWith(href);
             return (
-              <Link href={href} className={active ? "nav-item active" : "nav-item"} key={href} onClick={() => setOpen(false)}>
+              <Link href={href} aria-current={active ? "page" : undefined} className={active ? "nav-item active" : "nav-item"} key={href} onClick={() => setOpen(false)}>
                 <Icon size={19} />
                 <span>{label}</span>
               </Link>
             );
           })}
         </nav>
-        <div className="sidebar-status">
-          <span className="status-dot" />
-          <div><strong>Dữ liệu hoạt động</strong><small>Cập nhật 4 phút trước</small></div>
-        </div>
       </aside>
       {open && <button className="sidebar-scrim" aria-label="Đóng menu" onClick={() => setOpen(false)} />}
       <div className="app-column">
         <header className="topbar">
           <button className="icon-button menu-button" onClick={() => setOpen(true)} aria-label="Mở menu"><Menu size={20} /></button>
           <div className="topbar-title">{current}</div>
-          <Link href="/jobs" className="global-search"><Search size={17} /><span>Tìm vai trò, kỹ năng, công ty</span></Link>
-          <button className="icon-button notification-button" aria-label="Thông báo"><Bell size={19} /><span /></button>
-          <Link href="/profile" className="avatar" aria-label="Hồ sơ">CP</Link>
+          <Link href="/jobs" className="global-search" aria-label="Tìm kiếm việc làm"><Search size={17} /><span>Tìm vai trò, kỹ năng, công ty</span></Link>
+          <button className="icon-button theme-button" type="button" onClick={() => {
+            const root = document.documentElement;
+            const dark = root.dataset.theme ? root.dataset.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+            root.dataset.theme = dark ? "light" : "dark";
+            try { localStorage.setItem("jobradar.theme", root.dataset.theme); } catch {}
+          }}>
+            <span className="when-light"><Moon size={18} /><span className="sr-only">Chuyển sang giao diện tối</span></span>
+            <span className="when-dark"><Sun size={18} /><span className="sr-only">Chuyển sang giao diện sáng</span></span>
+          </button>
+          <Link href="/alerts" className="icon-button" aria-label="Thông báo"><Bell size={18} /></Link>
+          <Link href="/profile" className="avatar" aria-label="Hồ sơ"><CircleUserRound size={19} /></Link>
         </header>
         <main className="main-content">{children}</main>
         <nav className="mobile-nav" aria-label="Điều hướng di động">
           {navigation.slice(0, 5).map(({href, label, icon: Icon}) => {
             const active = href === "/" ? pathname === href : pathname.startsWith(href);
-            return <Link href={href} className={active ? "active" : ""} key={href}><Icon size={19} /><span>{label}</span></Link>;
+            return <Link href={href} aria-current={active ? "page" : undefined} className={active ? "active" : ""} key={href}><Icon size={19} /><span>{label}</span></Link>;
           })}
         </nav>
       </div>
