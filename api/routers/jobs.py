@@ -12,6 +12,7 @@ from api.core.database import get_session
 from api.core.pagination import decode_cursor, encode_cursor
 from api.models import Company, Job, JobEmbedding
 from api.schemas.jobs import JobDetail, JobPage, JobSummary, Pagination
+from nlp.location_normalizer import normalize_location
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -45,7 +46,9 @@ async def list_jobs(
     if level:
         filters.append(Job.job_level == level)
     if location:
-        filters.append(Job.location.contains([location]))
+        market = normalize_location(location)
+        places = [location, market] if market and market != location else [location]
+        filters.append(Job.location.overlap(places))
     if skill:
         filters.append(Job.skills_required.contains([skill]))
     if platform:

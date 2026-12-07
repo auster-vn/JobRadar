@@ -11,7 +11,7 @@ depends_on = None
 
 # Reuse the frozen SELECT from the preceding revision for an exact downgrade.
 previous_select = import_module("migrations.versions.007_dedupe_salary_sources").DEDUPLICATED_VIEW
-market_select = f"SELECT market.* FROM ({previous_select}) AS market WHERE market.source <> 'demo'"
+market_select = f"SELECT market.* FROM ({previous_select}) AS market WHERE market.source <> 'demo'"  # noqa: S608 -- frozen migration SQL
 
 
 def upgrade() -> None:
