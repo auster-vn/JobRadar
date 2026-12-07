@@ -11,6 +11,20 @@ from bs4 import BeautifulSoup
 from nlp.experience_parser import parse_experience_years
 from scrapers.common.validator import JobLevel, RawJobValidator
 
+IT_FUNCTIONS = {
+    "Software Developer",
+    "System/Cloud/DevOps Engineer",
+    "Security",
+    "Business/System Analysis",
+    "Data Engineer/Data Analyst/AI",
+    "IT Product Management/Project Management",
+    "IT Management",
+    "QA/QC/Software Testing",
+    "Digital Transformation",
+    "IT Support/Help Desk",
+    "Database Administration",
+}
+
 STRUCTURED_JOB_LEVELS: dict[str, JobLevel] = {
     "Fresher/Entry level": "fresher",
     "Manager": "manager",
@@ -54,7 +68,7 @@ def _text(value: object) -> str:
 
 
 def _structured_salary(item: dict[str, Any]) -> str | None:
-    if item.get("isSalaryVisible") is not True:
+    if item.get("isSalaryVisible") is not True or item.get("salaryPeriodId", 1) != 1:
         return None
     currency = item.get("salaryCurrency")
     if currency not in {"VND", "USD"}:
@@ -110,7 +124,18 @@ def parse_search_response(payload: object) -> tuple[list[RawJobValidator], int]:
         if not isinstance(job_id, (int, str)) or not isinstance(title, str) or not title.strip():
             raise ValueError("VietnamWorks search result is missing job identity")
         if not isinstance(company, str) or not company.strip():
-            raise ValueError("VietnamWorks search result is missing company name")
+            continue  # Anonymous listings cannot be joined to a named employer.
+        if any(item.get(flag) is False for flag in ("isActive", "isOnline", "isApproved")):
+            continue
+        function = item.get("jobFunctionsV3")
+        if isinstance(function, dict) and function.get("jobFunctionV3Name") not in IT_FUNCTIONS:
+            continue
+        canonical = item.get("canonical")
+        slug = f"{_slug(title)}-{job_id}-jv"
+        if isinstance(canonical, str) and re.fullmatch(
+            r"[\w-]+-" + re.escape(str(job_id)) + r"-jv", canonical
+        ):
+            slug = canonical
         locations = item.get("workingLocations") or []
         if not isinstance(locations, list):
             raise ValueError("VietnamWorks search result has invalid locations")
@@ -141,7 +166,7 @@ def parse_search_response(payload: object) -> tuple[list[RawJobValidator], int]:
             RawJobValidator(
                 platform="vietnamworks",
                 platform_job_id=str(job_id),
-                source_url=f"https://www.vietnamworks.com/{_slug(title)}-{job_id}-jv",
+                source_url=f"https://www.vietnamworks.com/{slug}",
                 title=title.strip(),
                 company_name=company.strip(),
                 company_logo_url=item.get("companyLogo") or None,
