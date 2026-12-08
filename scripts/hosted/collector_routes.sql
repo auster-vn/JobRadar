@@ -14,27 +14,61 @@ BEGIN
   END IF;
 END $migration$;
 
-CREATE OR REPLACE FUNCTION jobradar_private.claim_routed_crawl(board text, collector text)
+-- A source stays on its oldest unfinished run, including while that run is waiting.
+CREATE OR REPLACE FUNCTION jobradar_private.crawl_work_state(board text, collector text,
+    as_of timestamptz DEFAULT now())
+RETURNS TABLE(day date,status text,ready_at timestamptz) LANGUAGE sql STABLE AS $$
+  SELECT r.day,r.status,greatest(r.next_try,r.lease_until,
+    (SELECT max(old.next_try) FROM jobradar_private.crawl_scans old
+     WHERE old.source=r.source AND old.day<r.day AND old.next_try>as_of))
+  FROM jobradar_private.crawl_scans r
+  WHERE r.source=board AND r.runner=collector AND r.status IN ('queued','retry','running')
+    AND r.day BETWEEN (as_of AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-1
+                  AND (as_of AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+    AND as_of<jobradar_private.crawl_deadline(r.day)
+  ORDER BY r.day LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION jobradar_private.claim_routed_crawl(board text, collector text, through_day date)
 RETURNS TABLE(source text,attempt uuid,cursor_state jsonb,started_at timestamptz)
 LANGUAGE sql AS $$
   UPDATE jobradar_private.crawl_scans AS r SET status='running',attempt=gen_random_uuid(),
-    lease_until=now()+interval '4 minutes',updated_at=now()
-  WHERE r.day=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND r.source=board AND r.runner=collector
+    lease_until=least(now()+interval '4 minutes',jobradar_private.crawl_deadline(r.day)),updated_at=now()
+  FROM jobradar_private.crawl_work_state(board,collector) w
+  WHERE r.day=w.day AND w.day<=through_day AND w.ready_at<=now() AND r.source=board AND r.runner=collector
     AND ((r.status IN ('queued','retry') AND r.next_try<=now())
       OR (r.status='running' AND r.lease_until<=now()))
   RETURNING r.source,r.attempt,r.cursor_state,now()
 $$;
+CREATE OR REPLACE FUNCTION jobradar_private.claim_routed_crawl(board text, collector text)
+RETURNS TABLE(source text,attempt uuid,cursor_state jsonb,started_at timestamptz)
+LANGUAGE sql AS $$ SELECT * FROM jobradar_private.claim_routed_crawl(board,collector,
+  (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) $$;
 CREATE OR REPLACE FUNCTION jobradar_private.claim_crawl(board text)
 RETURNS TABLE(source text,attempt uuid,cursor_state jsonb,started_at timestamptz)
 LANGUAGE sql AS $$ SELECT * FROM jobradar_private.claim_routed_crawl(board,'render') $$;
 
-CREATE OR REPLACE FUNCTION jobradar_private.collector_ticket() RETURNS text
+CREATE OR REPLACE FUNCTION jobradar_private.collector_ticket(run_day date) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT encode(extensions.hmac(
-    'jobradar-python-collector-v1:'||(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text,
+    'jobradar-python-collector-v1:'||to_char(run_day,'YYYY-MM-DD'),
     decrypted_secret,'sha256'),'hex')
   FROM vault.decrypted_secrets WHERE name='jobradar_crawl_worker_key'
 $$;
-REVOKE ALL ON FUNCTION jobradar_private.collector_ticket(),
-  jobradar_private.claim_routed_crawl(text,text),jobradar_private.claim_crawl(text)
-  FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION jobradar_private.collector_ticket() RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT jobradar_private.collector_ticket(
+  (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) $$;
+
+CREATE OR REPLACE FUNCTION jobradar_private.collector_key_day(presented text) RETURNS date
+LANGUAGE sql STABLE AS $$
+  WITH dates AS (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-i AS d
+    FROM generate_series(0,1) i)
+  SELECT d FROM dates WHERE now()<jobradar_private.crawl_deadline(d)
+    AND extensions.digest(jobradar_private.collector_ticket(d),'sha256')
+        =extensions.digest(presented,'sha256')
+$$;
+
+REVOKE ALL ON FUNCTION jobradar_private.collector_ticket(),jobradar_private.collector_ticket(date),
+  jobradar_private.collector_key_day(text),jobradar_private.crawl_work_state(text,text,timestamptz),
+  jobradar_private.claim_routed_crawl(text,text,date),jobradar_private.claim_routed_crawl(text,text),
+  jobradar_private.claim_crawl(text) FROM PUBLIC,anon,authenticated;

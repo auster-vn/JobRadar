@@ -23,13 +23,22 @@ CREATE TABLE IF NOT EXISTS jobradar_private.crawl_scans (
 );
 REVOKE ALL ON jobradar_private.crawl_scans FROM PUBLIC,anon,authenticated;
 
+CREATE OR REPLACE FUNCTION jobradar_private.crawl_deadline(run_day date) RETURNS timestamptz
+LANGUAGE sql STABLE AS $$
+  SELECT ((run_day + time '07:05') AT TIME ZONE 'Asia/Ho_Chi_Minh') + interval '30 hours'
+$$;
+
+CREATE OR REPLACE FUNCTION jobradar_private.close_due_crawls() RETURNS void LANGUAGE sql AS $$
+  UPDATE jobradar_private.crawl_scans SET status='partial',last_error='deadline_elapsed',
+    attempt=NULL,lease_until=NULL,updated_at=now()
+  WHERE status IN ('queued','retry','running') AND now()>=jobradar_private.crawl_deadline(day)
+$$;
+
 CREATE OR REPLACE FUNCTION jobradar_private.start_crawl() RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE vn_day date := (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date;
   added integer;
 BEGIN
-  UPDATE jobradar_private.crawl_scans SET status='partial', last_error='day_ended',attempt=NULL,
-    lease_until=NULL,updated_at=now()
-    WHERE day<vn_day AND status IN ('queued','retry','running');
+  PERFORM jobradar_private.close_due_crawls();
   INSERT INTO jobradar_private.crawl_scans(day,source,status)
     SELECT vn_day,s,'queued'
     FROM unnest(ARRAY['itviec','topcv','vietnamworks']) AS s ORDER BY s
@@ -56,5 +65,6 @@ BEGIN
       'Private wake-up for the JobRadar Python worker');
   END IF;
 END $$;
-REVOKE ALL ON FUNCTION jobradar_private.start_crawl(),jobradar_private.claim_crawl(text)
+REVOKE ALL ON FUNCTION jobradar_private.crawl_deadline(date),jobradar_private.close_due_crawls(),
+  jobradar_private.start_crawl(),jobradar_private.claim_crawl(text)
   FROM PUBLIC,anon,authenticated;
