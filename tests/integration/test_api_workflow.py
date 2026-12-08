@@ -10,6 +10,8 @@ from api.core.database import session_factory
 from api.main import app
 from api.models import Company, Job, ScrapeBatch, UserProfile
 from api.routers import analytics
+from api.routers.salary import predict_salary, salary_benchmark
+from api.schemas.salary import SalaryPredictionRequest
 from api.services.job_experience_backfill import backfill_job_experience
 from api.services.job_title_backfill import backfill_job_titles
 from api.services.profile_security import load_cv_text, set_profile_owner
@@ -454,3 +456,44 @@ async def test_market_reports_only_include_open_non_demo_jobs() -> None:
             [segment] = rows
             assert segment["sample_size"] == 3
             assert segment["median_salary"] == 20_000_000
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio(loop_scope="module")
+async def test_salary_aggregates_match_complete_title_and_city() -> None:
+    async with session_factory() as session:
+        # A session-local view isolates this case from the seeded market data.
+        await session.execute(
+            text("""
+                CREATE TEMP VIEW salary_market_data AS
+                SELECT title_normalized, location, amount AS salary_min, amount AS salary_max,
+                    'mid' AS job_level, 'fixture' AS source, current_date AS source_snapshot_date,
+                    true AS is_live
+                FROM (VALUES
+                    ('Backend Developer', 'Ho Chi Minh', 20000000),
+                    ('Backend Developer', 'Ho Chi Minh', 25000000),
+                    ('Backend Developer', 'Ho Chi Minh', 30000000),
+                    ('JuniorBackend Developer', 'Ho Chi Minh', 15000000),
+                    ('Backend Developer', 'Ho Chi Minh City Annex', 12000000)
+                ) AS fixture(title_normalized, location, amount)
+            """)
+        )
+        request = SalaryPredictionRequest(
+            title="backend developer", location="Ho Chi Minh", level="mid", experience_years=4
+        )
+        prediction = await predict_salary(request, session)
+        assert prediction.source == "market_quantiles"
+        assert prediction.sample_size == 3
+        assert (prediction.salary_p25, prediction.salary_estimate, prediction.salary_p75) == (
+            22_500_000,
+            25_000_000,
+            27_500_000,
+        )
+
+        benchmark = await salary_benchmark(request.title, session, request.level, request.location)
+        segments = benchmark["segments"]
+        assert isinstance(segments, list)
+        assert len(segments) == 1
+        segment = segments[0]
+        assert segment["sample_size"] == prediction.sample_size
+        assert segment["median"] == prediction.salary_estimate
