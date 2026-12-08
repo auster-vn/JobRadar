@@ -5,7 +5,7 @@ The hosted release uses Vercel, Render and the existing JobRadar Supabase databa
 ## Publish and reconcile
 
 1. Run Alembic through `008_salary_market_sources`. On an installation with a manually edited salary view, the same migration replaces the view definition and preserves its privileges.
-2. As the database operator, apply `scripts/hosted/cron_setup.sql`, `batch_manifest.sql` and `pilot_reports.sql`. Run `SELECT jobradar_private.publish_report()`, then apply `schedule_reports.sql`. Its three UTC checks follow the morning collection and catch late batches. The publisher can also run immediately after a manual correction.
+2. As the database operator, apply `scripts/hosted/cron_setup.sql`, `batch_manifest.sql`, `crawl_queue.sql` and `pilot_reports.sql`. Run `SELECT jobradar_private.publish_report()`, then apply `schedule_reports.sql`. Its three UTC checks follow the morning collection and catch late batches. The publisher can also run immediately after a manual correction.
 3. Configure the frontend's server-side `REPORTS_SUPABASE_URL` and `REPORTS_PUBLISHABLE_KEY` with the public project URL and publishable key. Keep service-role and DB credentials out of the web project. The public RPC returns only aggregated data. Its optional argument is a 64-character dataset version.
 4. Run `scripts/hosted/check_report.sql`. All six cohorts must agree with the archived observations. Compare the same version, filters and salary units on `/reports` and its CSV. The CSV endpoint requires a version and suppresses segments below three observations. Cold-start and ML values are excluded.
 5. On Render, release the hosted commit to the existing free service. Check `/health/ready` and `/version`. Publish the same commit to Vercel, then check the dashboard, search, salary and report export on the official domain.
@@ -20,7 +20,7 @@ Each release keeps its segment observation IDs and normalized inputs in `jobrada
 
 The salary calculator reads the published cohort and returns its version for the six report segments. Other requests use the live API. Under the hosted configuration, scrape-age metrics include the three external collectors even when Celery is off.
 
-Use `tests/load/pilot.js` on isolated staging with 10 then 25 requests per second for 15 minutes each. Supply `STAGING_URL` and `RATE`; record cold starts and real user measurements separately. Public aggregations count real open listings, with the latest complete batch per source. Three to nineteen salary observations are labelled as a small sample. The report shows age and completeness per source.
+Use `tests/load/pilot.js` on isolated staging with 10 then 25 requests per second for 15 minutes each. Supply `STAGING_URL` and `RATE`; record cold starts and real user measurements separately. Public aggregations count real open listings, with the latest complete batch per source. Three to nineteen salary observations are labelled as a small sample. The report shows the last nonempty successful import and the latest daily scan status per source. The SLA counts each source once per scheduled day. A completed page inside an unfinished scan does not close that day.
 
 Before expanding, record the 14-day source SLA, independent source rights, costs, trial-team use in two different weeks, and a temporally held-out ML evaluation on new adequately sampled segments. Source rights and billing require owner evidence. Do not infer either from public listing availability or synthetic tests.
 
