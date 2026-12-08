@@ -1,4 +1,4 @@
-import type {MarketOverview, SkillDemand} from "./types";
+import type {MarketOverview, SalaryBand, SkillDemand} from "./types";
 
 export type Segment = {
   title: string; level: string; location: string; sample_size: number;
@@ -38,4 +38,11 @@ export function getSegment(report: Report, filters: Filters) {
 export function reportQuery(report: Report, segment: Segment) {
   return new URLSearchParams({version: report.dataset_version, title: segment.title,
     level: segment.level, location: segment.location}).toString();
+}
+
+export function reportBands(report: Report | null): SalaryBand[] | null {
+  if (!report) return null;
+  return report.segments.flatMap(s => s.p25 != null && s.median != null && s.p75 != null
+    ? [{...s, p25:s.p25, median:s.median, p75:s.p75, currency:"VND"}] : [])
+    .sort((a,b)=>b.sample_size-a.sample_size);
 }

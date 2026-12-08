@@ -23,7 +23,7 @@ export function JobsExplorer({initial}: {initial: JobPage | null}) {
       const response = await fetch(`${publicApiBase}/api/jobs?${params}`);
       if (!response.ok) throw new Error(`Search failed with status ${response.status}`);
       const next: JobPage = await response.json();
-      setPage(previous => append && previous ? {...next, data: [...previous.data, ...next.data]} : next);
+      setPage(previous => append && previous ? {...next, pagination: {...next.pagination,total_count:next.pagination.total_count ?? previous.pagination.total_count}, data: [...previous.data, ...next.data]} : next);
       if (!append) setApplied(params.toString());
     } catch {
       setError("Không thể tải việc làm. Vui lòng thử lại.");
@@ -46,6 +46,7 @@ export function JobsExplorer({initial}: {initial: JobPage | null}) {
     if (!cursor || loading) return;
     const params = new URLSearchParams(applied || "limit=20");
     params.set("cursor", cursor);
+    params.set("include_total","false");
     void load(params, true);
   }
 

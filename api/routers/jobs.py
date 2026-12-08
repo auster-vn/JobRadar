@@ -29,6 +29,7 @@ async def list_jobs(
     remote: bool | None = None,
     salary_min: Annotated[int | None, Query(ge=0)] = None,
     cursor: str | None = None,
+    include_total: bool = True,
     limit: Annotated[int, Query(ge=1)] = 20,
 ) -> JobPage:
     limit = min(limit, get_settings().max_jobs_per_page)
@@ -89,14 +90,16 @@ async def list_jobs(
     if has_more and page_items:
         next_cursor = encode_cursor(page_items[-1].posted_at, page_items[-1].id)
 
-    total = await session.scalar(select(func.count(Job.id)).where(and_(*count_filters)))
+    total = None
+    if include_total:
+        total = await session.scalar(select(func.count(Job.id)).where(and_(*count_filters)))
     return JobPage(
         data=[JobSummary.model_validate(job) for job in page_items],
         pagination=Pagination(
             limit=limit,
             next_cursor=next_cursor,
             has_more=has_more,
-            total_count=total or 0,
+            total_count=total,
         ),
     )
 

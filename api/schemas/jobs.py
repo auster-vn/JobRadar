@@ -55,7 +55,7 @@ class Pagination(BaseModel):
     limit: int
     next_cursor: str | None
     has_more: bool
-    total_count: int
+    total_count: int | None
 
 
 class JobPage(BaseModel):

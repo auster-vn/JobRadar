@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {getReport,reportsConfigured} from "@/lib/reports";
+import {getReport,reportBands,reportsConfigured} from "@/lib/reports";
 import type {Metadata} from "next";
 import {SalaryBands} from "@/components/SalaryBands";
 import {SkillChart} from "@/components/SkillChart";
@@ -8,7 +8,8 @@ import {getSalaryBands, getSkillDemand} from "@/lib/api";
 export const metadata: Metadata = {title: "Thị trường"};
 
 export default async function MarketPage() {
-  const [skills, bands] = await Promise.all([reportsConfigured ? getReport().then(r=>r?.skills.slice(0,12) ?? null).catch(()=>null) : getSkillDemand(12), getSalaryBands()]);
+  const report = reportsConfigured ? await getReport().catch(()=>null) : null;
+  const [skills, bands] = reportsConfigured ? [report?.skills.slice(0,12) ?? null, reportBands(report)] as const : await Promise.all([getSkillDemand(12), getSalaryBands()]);
   return <div className="page-stack">
     <header className="page-heading"><div><h1>Nhịp đập thị trường</h1>
       <p>Nhu cầu kỹ năng trong 90 ngày và mức lương ghi nhận theo vị trí.</p></div><Link className="secondary-button" href="/reports">Báo cáo và CSV</Link></header>

@@ -25,7 +25,7 @@ export type Job = {
 
 export type JobPage = {
   data: Job[];
-  pagination: {limit: number; next_cursor: string | null; has_more: boolean; total_count: number};
+  pagination: {limit: number; next_cursor: string | null; has_more: boolean; total_count: number | null};
 };
 
 export type MarketOverview = {

@@ -13,12 +13,16 @@ from api.core.config import get_settings
 from api.core.security import decode_token
 
 ANONYMOUS_LIMITS: dict[tuple[str, str], tuple[int, int]] = {
+    ("POST", "/api/pilot/vitals"): (90, 60),
+    ("POST", "/api/pilot/event"): (30, 60),
     ("POST", "/api/auth/login"): (5, 60),
     ("POST", "/api/auth/register"): (3, 60),
     ("GET", "/api/jobs"): (30, 60),
     ("POST", "/api/salary/predict"): (5, 60),
 }
 AUTHENTICATED_LIMITS: dict[tuple[str, str], tuple[int, int]] = {
+    ("POST", "/api/pilot/vitals"): (90, 60),
+    ("POST", "/api/pilot/event"): (30, 60),
     ("GET", "/api/jobs"): (120, 60),
     ("POST", "/api/salary/predict"): (30, 60),
     ("GET", "/api/profile/matching-jobs"): (20, 60),

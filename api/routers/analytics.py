@@ -1,10 +1,11 @@
-from typing import Annotated, LiteralString
+from typing import Annotated, LiteralString, cast
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import TextClause
 
+from api.core.config import get_settings
 from api.core.database import get_session
 from api.schemas.jobs import SkillDemand
 
@@ -29,6 +30,11 @@ def _market_query(query: LiteralString) -> TextClause:
 async def skill_demand(
     session: Session, limit: Annotated[int, Query(ge=1, le=100)] = 20
 ) -> list[SkillDemand]:
+    if get_settings().enable_published_reports:
+        published = await session.scalar(text("SELECT public.jobradar_report(NULL)->'skills'"))
+        if published is None:
+            raise HTTPException(503, "No published market report")
+        return [SkillDemand.model_validate(row) for row in published[:limit]]
     rows = await session.execute(
         _market_query(
             """, monthly AS (
@@ -60,6 +66,17 @@ async def skill_demand(
 
 @router.get("/market/overview")
 async def market_overview(session: Session) -> dict[str, object]:
+    if get_settings().enable_published_reports:
+        published = await session.scalar(
+            text("""
+            SELECT (doc->'overview') ||
+                   jsonb_build_object('dataset_version',doc->>'dataset_version')
+            FROM (SELECT public.jobradar_report(NULL) doc) r
+        """)
+        )
+        if published is None:
+            raise HTTPException(503, "No published market report")
+        return cast(dict[str, object], published)
     row = (
         (
             await session.execute(

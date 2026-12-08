@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.core.config import get_settings
 from api.core.database import get_session
 from api.schemas.jobs import SalaryBand
 from api.schemas.salary import SalaryPredictionRequest, SalaryPredictionResponse
@@ -13,11 +14,32 @@ router = APIRouter(prefix="/api/salary", tags=["salary"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
-@router.post("/predict", response_model=SalaryPredictionResponse)
-async def predict_salary(
-    payload: SalaryPredictionRequest, session: Session
-) -> SalaryPredictionResponse:
-    row = (
+async def _market_sample(payload: SalaryPredictionRequest, session: AsyncSession) -> RowMapping:
+    title = payload.title.strip().casefold()
+    city = payload.location.strip().casefold()
+    if (
+        get_settings().enable_published_reports
+        and payload.level == "mid"
+        and title in {"backend developer", "business analyst", "qa engineer"}
+        and city in {"ha noi", "ho chi minh"}
+    ):
+        result = await session.execute(
+            text("""
+                SELECT doc->>'dataset_version' AS dataset_version, s.*
+                FROM (SELECT public.jobradar_report(NULL) AS doc) report
+                CROSS JOIN LATERAL jsonb_to_recordset(doc->'segments') AS s(
+                    title text, location text, level text, sample_size int, p25 bigint,
+                    median bigint, p75 bigint, sources text[], period_start date, period_end date)
+                WHERE lower(s.title)=:title AND lower(s.location)=:city AND s.level=:level
+            """),
+            {"title": title, "city": city, "level": payload.level},
+        )
+        published = result.mappings().one_or_none()
+        if published is None:
+            raise HTTPException(503, "No published salary segment")
+        return published
+
+    return (
         (
             await session.execute(
                 text(
@@ -58,6 +80,13 @@ async def predict_salary(
         .mappings()
         .one()
     )
+
+
+@router.post("/predict", response_model=SalaryPredictionResponse)
+async def predict_salary(
+    payload: SalaryPredictionRequest, session: Session
+) -> SalaryPredictionResponse:
+    row = await _market_sample(payload, session)
     sample_size = row["sample_size"] or 0
     if sample_size >= 3 and row["median"]:
         return SalaryPredictionResponse(
@@ -66,6 +95,7 @@ async def predict_salary(
             salary_p75=row["p75"],
             sample_size=sample_size,
             source="market_quantiles",
+            dataset_version=row.get("dataset_version"),
             sources=row["sources"] or [],
             period_start=row["period_start"],
             period_end=row["period_end"],
@@ -76,6 +106,10 @@ async def predict_salary(
             **model_prediction,
             sample_size=sample_size,
             source="published_salary_model",
+            sources=row["sources"] or [],
+            period_start=row["period_start"],
+            period_end=row["period_end"],
+            dataset_version=row.get("dataset_version"),
         )
     level_base = {
         "intern": 8_000_000,
@@ -95,6 +129,10 @@ async def predict_salary(
         salary_p75=int(estimate * 1.2),
         sample_size=sample_size,
         source="cold_start_fallback",
+        sources=row["sources"] or [],
+        period_start=row["period_start"],
+        period_end=row["period_end"],
+        dataset_version=row.get("dataset_version"),
     )
 
 

@@ -4,12 +4,15 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.core.database import session_factory
+from api.core.config import get_settings
+from api.core.database import engine, session_factory
 from api.main import app
 from api.models import Company, Job, SalaryObservation, ScrapeBatch, UserProfile
-from api.routers import analytics
+from api.routers import analytics, pilot
 from api.routers.salary import predict_salary, salary_benchmark
 from api.schemas.salary import SalaryPredictionRequest
 from api.services.job_experience_backfill import backfill_job_experience
@@ -504,3 +507,77 @@ async def test_salary_aggregates_match_complete_title_and_city() -> None:
         segment = segments[0]
         assert segment["sample_size"] == prediction.sample_size
         assert segment["median"] == prediction.salary_estimate
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio(loop_scope="module")
+async def test_pilot_actions_validate_report_and_deduplicate_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "enable_pilot_measurements", True)
+    code = uuid.uuid4().hex
+    version = uuid.uuid4().hex * 2
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        async with AsyncSession(
+            bind=connection, join_transaction_mode="create_savepoint"
+        ) as session:
+            # The hosted publisher is installed separately from Alembic.
+            await session.execute(
+                text("""
+                CREATE TABLE IF NOT EXISTS jobradar_private.report_versions (
+                  version text PRIMARY KEY, published_at timestamptz DEFAULT now(),
+                  payload jsonb NOT NULL, inputs jsonb NOT NULL)
+            """)
+            )
+            await session.execute(
+                text("""
+                    INSERT INTO jobradar_private.report_versions(version,payload,inputs)
+                    VALUES(:v,'{"segments":[{"title":"QA Engineer","location":"Ha Noi",
+                      "level":"mid","sample_size": 9},{"title":"QA Engineer",
+                      "location":"Ho Chi Minh","level":"mid","sample_size": 1}]}','{}')
+                """),
+                {"v": version},
+            )
+            team = await session.scalar(
+                text("""INSERT INTO jobradar_private.pilot_teams(invite_hash)
+                    VALUES(sha256(convert_to(:code,'UTF8'))) RETURNING id"""),
+                {"code": code},
+            )
+            visit = pilot.TeamEvent(
+                code=code,
+                event_id=uuid.uuid4(),
+                event="view",
+                title="QA Engineer",
+                location="Ha Noi",
+                level="mid",
+                version=version,
+            )
+            assert (await pilot.record_team_event(visit, session)).status_code == 204
+            await pilot.record_team_event(visit, session)
+            await pilot.record_team_event(
+                visit.model_copy(update={"event_id": uuid.uuid4()}), session
+            )
+            count = await session.scalar(
+                text("SELECT count(*) FROM jobradar_private.pilot_events WHERE team_id=:team"),
+                {"team": team},
+            )
+            assert count == 2
+            with pytest.raises(HTTPException) as bad_code:
+                await pilot.record_team_event(
+                    visit.model_copy(update={"code": uuid.uuid4().hex}), session
+                )
+            assert bad_code.value.status_code == 403
+            with pytest.raises(HTTPException) as sparse:
+                await pilot.record_team_event(
+                    visit.model_copy(
+                        update={
+                            "event": "export",
+                            "location": "Ho Chi Minh",
+                            "event_id": uuid.uuid4(),
+                        }
+                    ),
+                    session,
+                )
+            assert sparse.value.status_code == 422
+        await transaction.rollback()
