@@ -1,8 +1,9 @@
 from pathlib import Path
 
+import asyncpg
 import pytest
 
-from api.core.database import engine
+from api.core.config import get_settings
 
 HOSTED = Path(__file__).resolve().parents[2] / "scripts" / "hosted"
 
@@ -10,10 +11,9 @@ HOSTED = Path(__file__).resolve().parents[2] / "scripts" / "hosted"
 @pytest.mark.integration
 @pytest.mark.asyncio(loop_scope="module")
 async def test_crawl_window_and_scoped_claims() -> None:
-    async with engine.connect() as connection:
-        raw = await connection.get_raw_connection()
-        db = raw.driver_connection
-        assert db is not None
+    dsn = get_settings().database_url.replace("postgresql+asyncpg:", "postgresql:", 1)
+    db = await asyncpg.connect(dsn)
+    try:
         transaction = db.transaction()
         await transaction.start()
         try:
@@ -72,3 +72,5 @@ async def test_crawl_window_and_scoped_claims() -> None:
             assert not await db.fetchval(claim)
         finally:
             await transaction.rollback()
+    finally:
+        await db.close()
