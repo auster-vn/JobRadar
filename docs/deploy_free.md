@@ -116,13 +116,14 @@ Trong cron-job.org, tạo một HTTP job với các giá trị sau.
 Lần POST đầu trong ngày trả HTTP 202. Gọi lại cùng ngày trả HTTP 200 và giữ nguyên tiến độ.
 GET cùng URL và header trả `sources` với số trang đã đọc hết, trang hiện tại, số tin đã xét, số lượt ghi,
 tin thêm mới, cập nhật, chi tiết chưa xác minh được và lý do lỗi. `batches` giữ số liệu của bộ thu thập cũ.
+Thêm `?day=YYYY-MM-DD` vào URL của lệnh GET để xem một ngày cụ thể.
 Mã 401 báo khóa sai hoặc thiếu. Mã 503 báo API chưa thể thao tác với cơ sở dữ liệu.
 
 ITviec đọc danh mục IT. TopCV đọc danh mục Công nghệ Thông tin r257, gồm cả kiểm thử, quản lý sản phẩm, hạ tầng và Sales IT phần mềm.
 VietnamWorks duyệt các trang tìm kiếm toàn ngành rồi chọn theo nhóm nghề IT hoặc tiêu đề kỹ thuật.
 Tin từ ITviec và TopCV phải khớp tin chi tiết, nhà tuyển dụng và thời hạn. Tin cũ đã tới hạn sẽ đóng.
 Mỗi nguồn có tiến độ, khóa ngắn hạn và số liệu riêng. `completed` là đã đến cuối danh sách nguồn.
-`partial` cho biết còn chi tiết chưa xác minh được hoặc ngày đã kết thúc khi đang đọc.
+`partial` cho biết còn chi tiết chưa xác minh được hoặc đã quá 30 giờ kể từ 07:05 của ngày lên lịch.
 `blocked`, `retry` và `failed` đi kèm nguyên nhân. Số lượt ghi có thể gồm cùng một tin xuất hiện trên nhiều trang.
 LinkedIn được loại khỏi lịch thu thập.
 Cơ sở dữ liệu dùng khóa nền tảng và mã tin để cập nhật đúng tin hiện có.
@@ -140,12 +141,12 @@ qua HTTPS, tiếp tục đến hết danh sách và ngừng khi nguồn từ ch�
 Bộ thu nghỉ tối thiểu 10 giây giữa các yêu cầu TopCV và 5 giây với ITviec. Khi nguồn trả HTTP 429,
 worker giữ mốc thử lại do hệ thống ghi, tăng khoảng nghỉ giữa các yêu cầu tiếp theo và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
 Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
-trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`.
+trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`. Qua nửa đêm, bộ thu tiếp tục lượt cũ trước khi nhận lượt mới của cùng nguồn và giữ thời gian chờ do nguồn yêu cầu.
 Nếu một tiến trình bị ngắt, bộ thu cùng nguồn có thể nhận phần việc còn lại sau khi lease hết bốn phút.
 
 ### Chạy bộ thu Python
 
-Worker cần một vé chỉ có hiệu lực trong ngày Việt Nam. Đọc vé từ PostgreSQL của dự án bằng tài khoản
+Worker dùng vé theo ngày Việt Nam. Vé có thể hoàn tất lượt của ngày cấp đến 13:05 hôm sau, và chỉ nhận lượt của ngày cấp hoặc sớm hơn. Đọc vé từ PostgreSQL của dự án bằng tài khoản
 vận hành, lưu trong file riêng tư và truyền đường dẫn vào collector. Lệnh sau sử dụng cấu hình kết nối
 PostgreSQL của bạn trong `PGSERVICE` hoặc các biến `PG*`. Chạy từ thư mục gốc của repo.
 

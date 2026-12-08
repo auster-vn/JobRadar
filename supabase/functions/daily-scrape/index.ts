@@ -23,15 +23,19 @@ Deno.serve(async (req) => {
         run.added ? 202 : 200);
     }
     const [clock] = await sql`SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS day`;
+    const day = new URL(req.url).searchParams.get("day") ?? clock.day;
+    const stamp = new Date(day + "T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(stamp.getTime()) ||
+        stamp.toISOString().slice(0,10) !== day) return json({error:"invalid_day"},400);
     const sources = await sql`SELECT source,runner,status,last_render_error,(cursor_state->>'page')::integer AS page,
       pages_read,examined,observations,jobs_new,jobs_updated,unverified,ineligible,unavailable,
-      last_error,updated_at FROM jobradar_private.crawl_scans WHERE day=${clock.day} ORDER BY source`;
+      last_error,updated_at FROM jobradar_private.crawl_scans WHERE day=${day} ORDER BY source`;
     const batches = await sql`SELECT r.day::text,r.source,r.attempt AS batch_id,
       CASE WHEN r.status='running' AND r.lease_until<=now() THEN 'interrupted' ELSE r.status END AS status,
       r.started_at,b.completed_at,b.jobs_found,b.jobs_new,b.jobs_updated,b.errors,r.last_error
       FROM jobradar_private.daily_scrapes r LEFT JOIN public.scrape_batches b ON b.id=r.attempt
-      WHERE r.day=${clock.day} ORDER BY r.source`;
-    return json({day:clock.day,sources,batches});
+      WHERE r.day=${day} ORDER BY r.source`;
+    return json({day,sources,batches});
   } catch {
     return json({error:"trigger_unavailable"},503);
   }

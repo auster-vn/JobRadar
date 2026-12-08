@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -33,17 +34,16 @@ async def continue_crawl(
     return {"status": "accepted"}
 
 
-async def authenticate_collector(source: str, key: str) -> None:
+async def authenticate_collector(source: str, key: str) -> date:
     if source not in PYTHON_BOARDS or not re.fullmatch(r"[a-f0-9]{64}", key):
         raise HTTPException(401)
     async with engine.connect() as conn:
-        ok = await conn.scalar(
-            text("""SELECT extensions.digest(jobradar_private.collector_ticket(),'sha256')
-            =extensions.digest(CAST(:key AS text),'sha256')"""),
-            {"key": key},
+        day = await conn.scalar(
+            text("SELECT jobradar_private.collector_key_day(:key)"), {"key": key}
         )
-    if not ok:
+    if not isinstance(day, date):
         raise HTTPException(401)
+    return day
 
 
 CollectorKey = Annotated[str, Header(alias="X-JobRadar-Collector-Key")]
@@ -51,21 +51,25 @@ CollectorKey = Annotated[str, Header(alias="X-JobRadar-Collector-Key")]
 
 @router.post("/api/crawl/worker/{source}/claim", include_in_schema=False)
 async def claim_work(source: str, key: CollectorKey = "") -> dict[str, Any]:
-    await authenticate_collector(source, key)
+    day = await authenticate_collector(source, key)
     async with engine.begin() as conn:
         result = await conn.execute(
-            text("SELECT * FROM jobradar_private.claim_routed_crawl(:board,'python')"),
-            {"board": source},
+            text("SELECT * FROM jobradar_private.claim_routed_crawl(:board,'python',:day)"),
+            {"board": source, "day": day},
         )
         row = result.mappings().first()
         if row:
             return {"claim": dict(row)}
         state = await conn.execute(
-            text("""SELECT status,ceil(extract(epoch from
-            greatest(next_try,coalesce(lease_until,now()))-now()))::integer AS wait_seconds
-            FROM jobradar_private.crawl_scans WHERE source=:board
-            AND day=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"""),
-            {"board": source},
+            text("""SELECT status,wait_seconds FROM (
+              SELECT 0 priority,status,
+                ceil(extract(epoch from ready_at-now()))::integer AS wait_seconds
+              FROM jobradar_private.crawl_work_state(:board,'python') WHERE day<=:day
+              UNION ALL SELECT 1,status,0 FROM jobradar_private.crawl_scans
+              WHERE source=:board AND day=:day
+                AND status IN ('completed','partial','blocked','failed')
+            ) states ORDER BY priority LIMIT 1"""),
+            {"board": source, "day": day},
         )
         idle = state.mappings().first()
     return dict(idle) if idle else {"status": "not_started"}
@@ -94,7 +98,7 @@ class Receipt(BaseModel):
 
 @router.post("/api/crawl/worker/{source}/finish", include_in_schema=False)
 async def finish_work(source: str, request: Request, key: CollectorKey = "") -> dict[str, str]:
-    await authenticate_collector(source, key)
+    day = await authenticate_collector(source, key)
     body = bytearray()
     async for part in request.stream():
         if len(body) + len(part) > 750_000:
@@ -126,9 +130,9 @@ async def finish_work(source: str, request: Request, key: CollectorKey = "") -> 
     async with engine.connect() as conn:
         selected = await conn.execute(
             text("""SELECT attempt,source,updated_at AS started_at
-            FROM jobradar_private.crawl_scans WHERE attempt=:id AND source=:board
+            FROM jobradar_private.crawl_scans WHERE attempt=:id AND source=:board AND day<=:day
             AND status='running' AND runner='python'"""),
-            {"id": receipt.attempt, "board": source},
+            {"id": receipt.attempt, "board": source, "day": day},
         )
         row = selected.mappings().first()
     if not row:
