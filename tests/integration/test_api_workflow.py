@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from api.core.database import session_factory
 from api.main import app
-from api.models import Company, Job, ScrapeBatch, UserProfile
+from api.models import Company, Job, SalaryObservation, ScrapeBatch, UserProfile
 from api.routers import analytics
 from api.routers.salary import predict_salary, salary_benchmark
 from api.schemas.salary import SalaryPredictionRequest
@@ -462,24 +462,31 @@ async def test_market_reports_only_include_open_non_demo_jobs() -> None:
 @pytest.mark.asyncio(loop_scope="module")
 async def test_salary_aggregates_match_complete_title_and_city() -> None:
     async with session_factory() as session:
-        # A session-local view isolates this case from the seeded market data.
-        await session.execute(
-            text("""
-                CREATE TEMP VIEW salary_market_data AS
-                SELECT title_normalized, location, amount AS salary_min, amount AS salary_max,
-                    'mid' AS job_level, 'fixture' AS source, current_date AS source_snapshot_date,
-                    true AS is_live
-                FROM (VALUES
-                    ('Backend Developer', 'Ho Chi Minh', 20000000),
-                    ('Backend Developer', 'Ho Chi Minh', 25000000),
-                    ('Backend Developer', 'Ho Chi Minh', 30000000),
-                    ('JuniorBackend Developer', 'Ho Chi Minh', 15000000),
-                    ('Backend Developer', 'Ho Chi Minh City Annex', 12000000)
-                ) AS fixture(title_normalized, location, amount)
-            """)
-        )
+        title = "CI Backend Developer"
+        city = "Ho Chi Minh"
+        for role, location, salary in (
+            (title, city, 20_000_000),
+            (title, city, 25_000_000),
+            (title, city, 30_000_000),
+            ("Junior" + title, city, 15_000_000),
+            (title, city + " City Annex", 12_000_000),
+        ):
+            session.add(
+                SalaryObservation(
+                    source="integration_test",
+                    source_record_id=uuid.uuid4().hex,
+                    source_snapshot_date=date.today(),
+                    title=role,
+                    title_normalized=role,
+                    job_level="mid",
+                    location=location,
+                    salary_min=Decimal(salary),
+                    salary_max=Decimal(salary),
+                )
+            )
+        await session.flush()
         request = SalaryPredictionRequest(
-            title="backend developer", location="Ho Chi Minh", level="mid", experience_years=4
+            title=title.lower(), location=city, level="mid", experience_years=4
         )
         prediction = await predict_salary(request, session)
         assert prediction.source == "market_quantiles"
