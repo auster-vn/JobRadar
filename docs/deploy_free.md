@@ -129,13 +129,33 @@ Cơ sở dữ liệu dùng khóa nền tảng và mã tin để cập nhật đ�
 
 ### Vận hành
 
-Áp dụng `scripts/hosted/cron_setup.sql`, `batch_manifest.sql` và `crawl_queue.sql` lên PostgreSQL của dự án,
-triển khai API Python và Edge Function `daily-scrape` (`--no-verify-jwt`, sử dụng khóa riêng trong Vault).
-Áp dụng `scripts/hosted/schedule_crawl.sql` sau khi xác nhận URL Render thuộc dự án.
-pg_cron đánh thức worker mỗi hai phút khi còn việc đến hạn. Khóa nội bộ của worker được sinh riêng trong Vault.
-Mỗi đợt ghi dữ liệu và vị trí đọc tiếp trong một giao dịch. Nếu worker bị ngắt, lượt tiếp theo có thể nhận lại việc sau bốn phút.
+Áp dụng `scripts/hosted/cron_setup.sql`, `batch_manifest.sql`, `crawl_queue.sql` và
+`collector_routes.sql` lên PostgreSQL của dự án. Triển khai API Python và Edge Function
+`daily-scrape` (`--no-verify-jwt`, dùng khóa riêng trong Vault). Áp dụng `schedule_crawl.sql`
+sau khi xác nhận URL Render thuộc dự án. pg_cron gửi tín hiệu cho worker VietnamWorks trên Render
+mỗi hai phút khi còn việc đến hạn. Mỗi đợt ghi dữ liệu và vị trí đọc tiếp trong một giao dịch.
 
-Worker dự phòng sử dụng cùng hàng đợi. Đọc các lượt bằng
-`SELECT c.* FROM unnest(ARRAY['itviec','topcv','vietnamworks']) s CROSS JOIN LATERAL jobradar_private.claim_crawl(s) c`.
-Lưu các hàng dưới dạng mảng JSON và chạy `python -m scripts.crawl_slice --claims claims.json --out <thu-muc-moi>`.
-Áp dụng file SQL của từng nguồn bằng kết nối quản trị vào đúng dự án. Lượt hết quyền sở hữu sẽ bị từ chối.
+ITviec và TopCV dùng bộ thu Python hiện có. Tác vụ lúc 07:15 giờ Việt Nam nhận việc của hai nguồn
+qua HTTPS, tiếp tục đến hết danh sách và ngừng khi nguồn từ chối truy cập.
+Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
+trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`.
+Nếu một tiến trình bị ngắt, bộ thu cùng nguồn có thể nhận phần việc còn lại sau khi lease hết bốn phút.
+
+### Chạy bộ thu Python
+
+Worker cần một vé chỉ có hiệu lực trong ngày Việt Nam. Đọc vé từ PostgreSQL của dự án bằng tài khoản
+vận hành, lưu trong file riêng tư và truyền đường dẫn vào collector. Lệnh sau sử dụng cấu hình kết nối
+PostgreSQL của bạn trong `PGSERVICE` hoặc các biến `PG*`. Chạy từ thư mục gốc của repo.
+
+~~~bash
+set -eu
+umask 077
+ticket=$(mktemp)
+trap 'rm -f "$ticket"' EXIT
+psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT jobradar_private.collector_ticket()' > "$ticket"
+uv run --locked python -m scripts.run_python_collector --token-file "$ticket"
+~~~
+
+Để kiểm tra nhanh, thêm `--slices 1` để xử lý một đợt của mỗi nguồn. API quản trị giữ quyền ghi vào PostgreSQL,
+xác thực nguồn và lượt đang sở hữu checkpoint. Khóa cron công khai cho người vận hành lịch chỉ cho phép
+kích hoạt và xem trạng thái. Vé worker dùng riêng cho hai API nhận việc và trả kết quả.

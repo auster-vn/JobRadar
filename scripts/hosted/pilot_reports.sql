@@ -61,17 +61,21 @@ BEGIN
         CROSS JOIN unnest(ARRAY['Ho Chi Minh','Ha Noi']) city(location)
         LEFT JOIN quantiles q ON q.title=role.title AND q.location=city.location AND q.level='mid'
     ), coverage AS (
-        SELECT s.source, last_run.id AS batch_id,last_run.status,last_run.completed_at, success.completed_at AS last_success,
+        SELECT s.source, last_run.id AS batch_id,coalesce(scan.status,last_run.status) AS status,
+          last_run.completed_at,success.completed_at AS last_success,scan.day AS scan_day,scan.pages_read,
           count(o.id) AS open_jobs, count(o.id) FILTER (WHERE o.salary_min IS NULL AND o.salary_max IS NULL) AS missing_salary,
           count(o.id) FILTER (WHERE coalesce(cardinality(o.location),0)=0) AS missing_location,
           count(o.id) FILTER (WHERE o.job_level IS NULL) AS missing_level
         FROM unnest(ARRAY['itviec','topcv','vietnamworks']) s(source)
+        LEFT JOIN LATERAL (SELECT day,status,pages_read FROM jobradar_private.crawl_scans
+          WHERE source=s.source ORDER BY day DESC LIMIT 1) scan ON true
         LEFT JOIN LATERAL (SELECT id,status,completed_at FROM public.scrape_batches
           WHERE platform=s.source ORDER BY started_at DESC,id DESC LIMIT 1) last_run ON true
         LEFT JOIN LATERAL (SELECT max(completed_at) AS completed_at FROM public.scrape_batches
-          WHERE platform=s.source AND status='completed') success ON true
+          WHERE platform=s.source AND status='completed' AND jobs_found>0) success ON true
         LEFT JOIN open_jobs o ON o.platform=s.source
-        GROUP BY s.source,last_run.id,last_run.status,last_run.completed_at,success.completed_at
+        GROUP BY s.source,last_run.id,last_run.status,last_run.completed_at,success.completed_at,
+          scan.status,scan.day,scan.pages_read
     ), overview AS (
         SELECT count(*) active_jobs, count(DISTINCT company_id) companies,
           count(*) FILTER (WHERE posted_at >= now()-interval '7 days') new_this_week,

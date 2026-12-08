@@ -34,8 +34,12 @@ WITH cutoff AS (
   CROSS JOIN unnest(ARRAY['itviec','topcv','vietnamworks']) s(source)
 )
 SELECT e.source,count(*) AS due,count(*) FILTER (
-    WHERE d.status='completed' AND b.status='completed' AND b.completed_at <= e.deadline
-  ) AS completed_within_30h, count(d.attempt) AS tracked_days
-FROM expected e LEFT JOIN jobradar_private.daily_scrapes d USING(day,source)
+    WHERE CASE WHEN scan.day IS NOT NULL
+      THEN scan.status='completed' AND scan.updated_at<=e.deadline
+      ELSE d.status='completed' AND b.status='completed' AND b.completed_at<=e.deadline END
+  ) AS completed_within_30h,
+  count(*) FILTER (WHERE scan.day IS NOT NULL OR d.attempt IS NOT NULL) AS tracked_days
+FROM expected e LEFT JOIN jobradar_private.crawl_scans scan USING(day,source)
+LEFT JOIN jobradar_private.daily_scrapes d ON d.day=e.day AND d.source=e.source
 LEFT JOIN public.scrape_batches b ON b.id=d.attempt AND b.platform=e.source
 GROUP BY e.source ORDER BY e.source;

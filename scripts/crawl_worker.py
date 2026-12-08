@@ -21,6 +21,7 @@ from scrapers.common.http_client import EthicalHttpClient, RobotsDeniedError
 from scripts.crawl_pages import ListingChanged, collect_slice
 
 BOARDS = ("itviec", "topcv", "vietnamworks")
+PYTHON_BOARDS = ("itviec", "topcv")
 HOSTED = Path(__file__).with_name("hosted")
 LOG = logging.getLogger(__name__)
 
@@ -106,13 +107,30 @@ def result_sql(
     return "BEGIN;\n" + guard + "\n" + body + "\nCOMMIT;"
 
 
-async def process(claim: dict[str, Any], client: EthicalHttpClient) -> str:
+async def collect_outcome(
+    claim: dict[str, Any], client: EthicalHttpClient
+) -> tuple[dict[str, Any] | None, tuple[str, str, int] | None]:
     try:
         async with asyncio.timeout(100):
             result = await collect_slice(claim["source"], claim["cursor_state"], client)
     except Exception as exc:
-        return result_sql(claim, None, error_state(exc))
-    return result_sql(claim, result)
+        return None, error_state(exc)
+    return result, None
+
+
+async def process(claim: dict[str, Any], client: EthicalHttpClient) -> str:
+    result, failure = await collect_outcome(claim, client)
+    return result_sql(claim, result, failure)
+
+
+async def commit_result(statement: str) -> None:
+    async with engine.connect() as conn:
+        raw = await conn.get_raw_connection()
+        driver = raw.driver_connection
+        if driver is None:
+            raise RuntimeError("Database connection unavailable")
+        async with driver.transaction():
+            await driver.execute(statement.removeprefix("BEGIN;").removesuffix("COMMIT;"))
 
 
 async def run_board(board: str) -> None:
@@ -130,18 +148,11 @@ async def run_board(board: str) -> None:
             if not row:
                 return
             statement = await process(dict(row), client)
-            async with engine.connect() as conn:
-                # asyncpg's simple-query protocol supports the importer's temp tables and DO blocks.
-                raw = await conn.get_raw_connection()
-                driver = raw.driver_connection
-                if driver is None:
-                    raise RuntimeError("Database connection unavailable")
-                async with driver.transaction():
-                    await driver.execute(statement.removeprefix("BEGIN;").removesuffix("COMMIT;"))
+            await commit_result(statement)
 
 
 async def drain() -> None:
-    results = await asyncio.gather(*(run_board(board) for board in BOARDS), return_exceptions=True)
-    for board, outcome in zip(BOARDS, results, strict=True):
-        if isinstance(outcome, BaseException):
-            LOG.error("Crawl worker %s ended with %s", board, type(outcome).__name__)
+    try:
+        await run_board("vietnamworks")
+    except Exception as exc:
+        LOG.error("Crawl worker vietnamworks ended with %s", type(exc).__name__)

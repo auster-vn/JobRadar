@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
         run.added ? 202 : 200);
     }
     const [clock] = await sql`SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS day`;
-    const sources = await sql`SELECT source,status,(cursor_state->>'page')::integer AS page,
+    const sources = await sql`SELECT source,runner,status,last_render_error,(cursor_state->>'page')::integer AS page,
       pages_read,examined,observations,jobs_new,jobs_updated,unverified,ineligible,unavailable,
       last_error,updated_at FROM jobradar_private.crawl_scans WHERE day=${clock.day} ORDER BY source`;
     const batches = await sql`SELECT r.day::text,r.source,r.attempt AS batch_id,
