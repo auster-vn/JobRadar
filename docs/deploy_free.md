@@ -103,57 +103,39 @@ Nguồn: [Render Free](https://render.com/docs/free),
 
 ## Thu thập tin IT hằng ngày
 
-Đăng ký một job trong cron-job.org, chọn **POST** đến URL của Edge Function. Thêm header
-`X-JobRadar-Cron-Key` bằng giá trị của secret `jobradar_daily_cron_key` trong Supabase Vault.
-Để trống body. Lịch đề xuất là **07:05 hằng ngày, Asia/Ho_Chi_Minh**. URL dùng cho project khác có dạng:
+Trong cron-job.org, tạo một HTTP job với các giá trị sau.
 
-~~~text
-https://<project-ref>.supabase.co/functions/v1/daily-scrape
-~~~
+| Trường | Giá trị |
+|---|---|
+| URL | `https://kjlktzdbyobfwgvggwmx.supabase.co/functions/v1/daily-scrape` |
+| Method | `POST` |
+| Headers | `X-JobRadar-Cron-Key` với giá trị secret `jobradar_daily_cron_key` trong Supabase Vault |
+| Body | Để trống |
+| Schedule | 07:05 mỗi ngày, múi giờ `Asia/Ho_Chi_Minh` |
 
-POST trả 202 cùng mã batch theo nguồn, rồi scraper ghi vào PostgreSQL trong nền.
-GET cùng URL và header trả trạng thái trong ngày Việt Nam, số tin tìm thấy, thêm mới, cập nhật
-và lỗi. Khi tất cả nguồn đã hoàn tất hoặc đang chạy, POST trả `already_triggered`.
-Một nguồn trả 403 hoặc không có tin xác minh được sẽ mang trạng thái lỗi.
+Lần POST đầu trong ngày trả HTTP 202. Gọi lại cùng ngày trả HTTP 200 và giữ nguyên tiến độ.
+GET cùng URL và header trả `sources` với số trang đã đọc hết, trang hiện tại, số tin đã xét, số lượt ghi,
+tin thêm mới, cập nhật, chi tiết chưa xác minh được và lý do lỗi. `batches` giữ số liệu của bộ thu thập cũ.
+Mã 401 báo khóa sai hoặc thiếu. Mã 503 báo API chưa thể thao tác với cơ sở dữ liệu.
 
-Worker Python lúc **07:15** đọc `scripts/hosted/claim_cron_sources.sql`, lưu các hàng trả về
-thành mảng JSON và chạy `python -m scripts.daily_it_ingestion --claims claims.json --out <thư-mục-mới>`.
-Chỉ áp dụng các file của những nguồn đã nhận. Mỗi giao dịch khóa đúng lượt trước khi ghi kết quả,
-nên một lượt đến muộn không thể ghi đè lượt mới. Worker có thể nhận các nguồn của ngày nếu cron
-chưa được cài. Nếu không có hàng trả về, lượt hằng ngày đã được xử lý.
+ITviec đọc danh mục IT. TopCV đọc danh mục Công nghệ Thông tin r257, gồm cả kiểm thử, quản lý sản phẩm, hạ tầng và Sales IT phần mềm.
+VietnamWorks duyệt các trang tìm kiếm toàn ngành rồi chọn theo nhóm nghề IT hoặc tiêu đề kỹ thuật.
+Tin từ ITviec và TopCV phải khớp tin chi tiết, nhà tuyển dụng và thời hạn. Tin cũ đã tới hạn sẽ đóng.
+Mỗi nguồn có tiến độ, khóa ngắn hạn và số liệu riêng. `completed` là đã đến cuối danh sách nguồn.
+`partial` cho biết còn chi tiết chưa xác minh được hoặc ngày đã kết thúc khi đang đọc.
+`blocked`, `retry` và `failed` đi kèm nguyên nhân. Số lượt ghi có thể gồm cùng một tin xuất hiện trên nhiều trang.
+LinkedIn được loại khỏi lịch thu thập.
+Cơ sở dữ liệu dùng khóa nền tảng và mã tin để cập nhật đúng tin hiện có.
 
-Edge Function kiểm tối đa 8 trang chi tiết từ trang danh sách đầu của mỗi nguồn ITviec/TopCV
-và 3 trang API VietnamWorks. Worker Python mặc định đọc 3 trang và kiểm tối đa 40 trang chi tiết
-cho mỗi nguồn ITviec/TopCV, dùng robots.txt, giới hạn tốc độ và kiểm tra ngày hết hạn.
+### Vận hành
 
-Để triển khai trên project mới, chạy `scripts/hosted/cron_setup.sql` bằng tài khoản quản trị,
-rồi chạy hai lệnh dưới đây ở thư mục gốc. Tên nguồn và URL nguồn được cố định trong mã.
-Khóa cron chỉ dùng để gọi endpoint này và có thể thay trong Vault.
+Áp dụng `scripts/hosted/cron_setup.sql`, `batch_manifest.sql` và `crawl_queue.sql` lên PostgreSQL của dự án,
+triển khai API Python và Edge Function `daily-scrape` (`--no-verify-jwt`, sử dụng khóa riêng trong Vault).
+Áp dụng `scripts/hosted/schedule_crawl.sql` sau khi xác nhận URL Render thuộc dự án.
+pg_cron đánh thức worker mỗi hai phút khi còn việc đến hạn. Khóa nội bộ của worker được sinh riêng trong Vault.
+Mỗi đợt ghi dữ liệu và vị trí đọc tiếp trong một giao dịch. Nếu worker bị ngắt, lượt tiếp theo có thể nhận lại việc sau bốn phút.
 
-~~~bash
-uv run --locked python -m scripts.build_cron_assets
-supabase functions deploy daily-scrape --project-ref "$PROJECT_REF" --no-verify-jwt
-~~~
-
-Để chạy thủ công từ thư mục gốc, dùng thư mục đầu ra mới cho mỗi lượt.
-
-~~~bash
-uv run --locked --with socksio==1.0.0 python -m scripts.daily_it_ingestion --out /tmp/jr-run-001
-~~~
-
-Collector xuất một giao dịch SQL cho mỗi nguồn. Khi chạy chế độ `--claims`, chỉ nguồn được nhận mới có file SQL. Khi vận hành bằng PostgreSQL CLI, dùng kết nối đã cấu hình bằng biến môi trường PG* hoặc PGSERVICE và chạy từng file với psql.
-
-~~~bash
-for board in itviec topcv vietnamworks; do
-  psql -X -v ON_ERROR_STOP=1 -f "/tmp/jr-run-001/$board.sql" || exit 1
-done
-~~~
-
-Mỗi giao dịch cập nhật công ty, bản ghi nguồn và tin tuyển dụng theo cặp khóa nền tảng–mã tin. File đã áp dụng có thể chạy lại với cùng batch ID. Chỉ đóng tin đã đến hạn của nguồn tương ứng. Nếu nguồn lỗi hoặc trả về toàn kết quả không xác minh được, collector trả mã 1. Vẫn áp dụng các file đã xuất để ghi nhận cả phần thành công lẫn phần lỗi. Kiểm tra kết quả từng nguồn bằng truy vấn sau.
-
-~~~sql
-SELECT platform, started_at, completed_at, status, jobs_found, jobs_new, jobs_updated, errors
-FROM public.scrape_batches
-ORDER BY started_at DESC
-LIMIT 12;
-~~~
+Worker dự phòng sử dụng cùng hàng đợi. Đọc các lượt bằng
+`SELECT c.* FROM unnest(ARRAY['itviec','topcv','vietnamworks']) s CROSS JOIN LATERAL jobradar_private.claim_crawl(s) c`.
+Lưu các hàng dưới dạng mảng JSON và chạy `python -m scripts.crawl_slice --claims claims.json --out <thu-muc-moi>`.
+Áp dụng file SQL của từng nguồn bằng kết nối quản trị vào đúng dự án. Lượt hết quyền sở hữu sẽ bị từ chối.

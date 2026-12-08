@@ -1,0 +1,144 @@
+"""Read a single source page or resume the unprocessed detail cards on that page."""
+
+import hashlib
+import re
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+from bs4 import BeautifulSoup
+
+from scrapers.common.http_client import EthicalHttpClient
+from scrapers.common.it_scope import is_it_role
+from scrapers.common.validator import RawJobValidator
+from scrapers.itviec import scraper as itviec
+from scrapers.itviec.parser import parse_listing as parse_itviec
+from scrapers.topcv import scraper as topcv
+from scrapers.topcv.parser import parse_listing as parse_topcv
+from scrapers.vietnamworks import scraper as vietnamworks
+from scrapers.vietnamworks.parser import parse_search_response
+from scripts.daily_it_ingestion import HOSTS, record, verified_detail
+
+DETAILS_PER_SLICE = 8
+
+
+class ListingChanged(ValueError):
+    pass
+
+
+def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator], bool]:
+    soup = BeautifulSoup(html, "html.parser")
+    if source == "topcv":
+        jobs = parse_topcv(html)
+        pager = soup.select_one("#job-listing-paginate-text")
+        count = re.search(
+            r"(\d+)\s*/\s*(\d+)\s*trang", pager.get_text(" ", strip=True) if pager else "", re.I
+        )
+        if not count or int(count[1]) != page:
+            raise ListingChanged("missing_or_wrong_page")
+        last = page >= int(count[2])
+    else:
+        jobs = parse_itviec(html)
+        next_link = soup.select_one("link[rel~=next][href],a[rel~=next][href]")
+        if next_link:
+            target = urlsplit(str(next_link["href"]))
+            if parse_qs(target.query).get("page") != [str(page + 1)]:
+                raise ListingChanged("unexpected_next_page")
+        last = next_link is None
+        if last and not soup.select_one("a[rel~=prev],link[rel~=prev],.pagination,.page-item"):
+            raise ListingChanged("unverified_last_page")
+    if not jobs:
+        raise ListingChanged("no_listing_cards")
+    return jobs, last
+
+
+def signature(ids: list[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+
+
+async def collect_slice(
+    source: str, cursor: dict[str, Any], client: EthicalHttpClient
+) -> dict[str, Any]:
+    page = int(cursor.get("page", 1))
+    seen = datetime.now(UTC)
+    counts = {"examined": 0, "unverified": 0, "ineligible": 0, "unavailable": 0}
+    rows: dict[str, dict[str, object]] = {}
+    pending = cursor.get("pending")
+    last = cursor.get("last", False)
+    fingerprint = cursor.get("fingerprint", "")
+    html_board = source in ("itviec", "topcv")
+    if pending is None:
+        if source == "vietnamworks":
+            payload = await client.post_json(
+                vietnamworks.SEARCH_URL,
+                vietnamworks.VietnamWorksScraper._payload(page - 1),
+                policy_url=vietnamworks.LISTING_URL,
+            )
+            jobs, total = parse_search_response(payload)
+            if payload["meta"].get("page") != page - 1 or (not payload["data"] and page < total):
+                raise ListingChanged("unexpected_search_page")
+            ids = [str(j["jobId"]) for j in payload["data"]]
+            counts["ineligible"] += len(ids) - len(jobs)
+            last = page >= total
+        elif html_board:
+            if source == "topcv":
+                listing = topcv.listing_url(page)
+            else:
+                listing = itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
+            jobs, last = html_page(source, await client.get(listing), page)
+            ids = [j.platform_job_id for j in jobs]
+        else:
+            raise ValueError("Unknown source")
+        previous = fingerprint
+        fingerprint = signature(ids)
+        if page > 1 and fingerprint == previous and ids:
+            raise ListingChanged("repeated_listing_page")
+        counts["examined"] = len(ids)
+        candidates = {
+            j.platform_job_id: j
+            for j in jobs
+            if is_it_role(j.title, category=j.it_category, specialist_board=source == "itviec")
+        }
+        counts["ineligible"] += len(jobs) - len(candidates)
+        pending = [j.model_dump(mode="json") for j in candidates.values()]
+    limit = DETAILS_PER_SLICE if html_board else len(pending)
+    for item in pending[:limit]:
+        job = RawJobValidator.model_validate(item)
+        if html_board:
+            url = urlsplit(str(job.source_url))
+            if url.scheme != "https" or url.netloc != HOSTS[source]:
+                counts["unverified"] += 1
+                continue
+            try:
+                detail = verified_detail(
+                    job, await client.get(url._replace(query="", fragment="").geturl())
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code not in (404, 410):
+                    raise
+                counts["unavailable"] += 1
+                continue
+            if detail is None:
+                counts["unverified"] += 1
+                continue
+            job = detail
+        row = record(job, seen)
+        if row is None:
+            counts["ineligible"] += 1
+        else:
+            rows[job.platform_job_id] = row
+    remaining = pending[limit:]
+    next_cursor: dict[str, Any] = {
+        "page": page if remaining or last else page + 1,
+        "fingerprint": fingerprint,
+    }
+    if remaining:
+        next_cursor.update(pending=remaining, last=last)
+    return {
+        "rows": list(rows.values()),
+        "cursor": next_cursor,
+        "done": bool(last and not remaining),
+        "pages_read": int(not remaining),
+        "counts": counts,
+    }

@@ -51,7 +51,7 @@ def test_missing_deadline_or_non_it_role_is_skipped() -> None:
     job = posting()
     assert record(job, NOW) is None
     unrelated = job.model_copy(
-        update={"title": "IT Sales Executive", "expires_at": datetime(2026, 1, 3, tzinfo=UTC)}
+        update={"title": "Retail Sales Executive", "expires_at": datetime(2026, 1, 3, tzinfo=UTC)}
     )
     assert record(unrelated, NOW) is None
 
