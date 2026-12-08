@@ -7,7 +7,7 @@ SELECT cron.schedule('jobradar-resume-crawl','*/2 * * * *',$task$
       (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='jobradar_crawl_worker_key')),
     body:='{}'::jsonb,timeout_milliseconds:=90000)
   WHERE EXISTS (SELECT FROM jobradar_private.crawl_scans
-    WHERE day=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+    WHERE runner='render' AND day=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
       AND ((status IN ('queued','retry') AND next_try<=now()) OR
            (status='running' AND lease_until<=now())));
 $task$);

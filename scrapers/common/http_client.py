@@ -77,7 +77,8 @@ class EthicalHttpClient:
         await self.authorize(url)
         response = await self._client.get(url)
         response.raise_for_status()
-        self._cache[url] = CachedResponse(response.text, time.monotonic() + self._cache_ttl)
+        if use_cache:
+            self._cache[url] = CachedResponse(response.text, time.monotonic() + self._cache_ttl)
         return response.text
 
     @retry(
@@ -107,5 +108,6 @@ class EthicalHttpClient:
         response = await self._client.post(url, json=payload)
         response.raise_for_status()
         body = response.text
-        self._cache[cache_key] = CachedResponse(body, time.monotonic() + self._cache_ttl)
+        if use_cache:
+            self._cache[cache_key] = CachedResponse(body, time.monotonic() + self._cache_ttl)
         return json.loads(body)

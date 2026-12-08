@@ -60,7 +60,7 @@ def test_cursor_survives_a_partial_page() -> None:
     ]
 
     class Client:
-        async def get(self, url: str) -> str:
+        async def get(self, url: str, *, use_cache: bool = True) -> str:
             return "<html>missing structured posting</html>"
 
     client = cast(EthicalHttpClient, Client())
@@ -83,3 +83,43 @@ def test_source_refusal_stops_worker_and_rate_limit_waits() -> None:
 
     assert error_state(error(403))[:2] == ("blocked", "http_403")
     assert error_state(error(429)) == ("retry", "http_429", 3600)
+
+
+def test_collector_requires_worker_ticket_and_rejects_other_board() -> None:
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    with TestClient(app) as api:
+        assert api.post("/api/crawl/worker/itviec/claim").status_code == 401
+        assert (
+            api.post(
+                "/api/crawl/worker/vietnamworks/claim",
+                headers={"X-JobRadar-Collector-Key": "1" * 64},
+            ).status_code
+            == 401
+        )
+
+
+def test_receipt_rejects_foreign_urls_before_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+    from api.routers import crawl
+
+    async def authenticated(source: str, key: str) -> None:
+        pass
+
+    monkeypatch.setattr(crawl, "authenticate_collector", authenticated)
+    body = {
+        "attempt": "84947bf8-8b97-4060-aa6d-c3b5ed819f9e",
+        "result": {
+            "rows": [{"source_url": "https://example.org/job", "platform_job_id": "1"}],
+            "cursor": {"page": 2},
+            "done": False,
+            "pages_read": 1,
+            "counts": {"examined": 1, "unavailable": 0, "ineligible": 0, "unverified": 0},
+        },
+    }
+    with TestClient(app) as api:
+        assert api.post("/api/crawl/worker/topcv/finish", json=body).status_code == 422

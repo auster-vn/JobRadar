@@ -74,6 +74,7 @@ async def collect_slice(
                 vietnamworks.SEARCH_URL,
                 vietnamworks.VietnamWorksScraper._payload(page - 1),
                 policy_url=vietnamworks.LISTING_URL,
+                use_cache=False,
             )
             jobs, total = parse_search_response(payload)
             if payload["meta"].get("page") != page - 1 or (not payload["data"] and page < total):
@@ -86,7 +87,7 @@ async def collect_slice(
                 listing = topcv.listing_url(page)
             else:
                 listing = itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
-            jobs, last = html_page(source, await client.get(listing), page)
+            jobs, last = html_page(source, await client.get(listing, use_cache=False), page)
             ids = [j.platform_job_id for j in jobs]
         else:
             raise ValueError("Unknown source")
@@ -112,7 +113,8 @@ async def collect_slice(
                 continue
             try:
                 detail = verified_detail(
-                    job, await client.get(url._replace(query="", fragment="").geturl())
+                    job,
+                    await client.get(url._replace(query="", fragment="").geturl(), use_cache=False),
                 )
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code not in (404, 410):

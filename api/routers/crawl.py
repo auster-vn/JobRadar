@@ -1,11 +1,15 @@
 import re
-from typing import Annotated
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from api.core.database import engine
-from scripts.crawl_worker import drain
+from scripts.crawl_worker import PYTHON_BOARDS, commit_result, drain, result_sql
+from scripts.daily_it_ingestion import HOSTS
 
 router = APIRouter()
 
@@ -27,3 +31,115 @@ async def continue_crawl(
         raise HTTPException(401)
     background.add_task(drain)
     return {"status": "accepted"}
+
+
+async def authenticate_collector(source: str, key: str) -> None:
+    if source not in PYTHON_BOARDS or not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise HTTPException(401)
+    async with engine.connect() as conn:
+        ok = await conn.scalar(
+            text("""SELECT extensions.digest(jobradar_private.collector_ticket(),'sha256')
+            =extensions.digest(CAST(:key AS text),'sha256')"""),
+            {"key": key},
+        )
+    if not ok:
+        raise HTTPException(401)
+
+
+CollectorKey = Annotated[str, Header(alias="X-JobRadar-Collector-Key")]
+
+
+@router.post("/api/crawl/worker/{source}/claim", include_in_schema=False)
+async def claim_work(source: str, key: CollectorKey = "") -> dict[str, Any]:
+    await authenticate_collector(source, key)
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            text("SELECT * FROM jobradar_private.claim_routed_crawl(:board,'python')"),
+            {"board": source},
+        )
+        row = result.mappings().first()
+        if row:
+            return {"claim": dict(row)}
+        state = await conn.execute(
+            text("""SELECT status,ceil(extract(epoch from
+            greatest(next_try,coalesce(lease_until,now()))-now()))::integer AS wait_seconds
+            FROM jobradar_private.crawl_scans WHERE source=:board
+            AND day=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"""),
+            {"board": source},
+        )
+        idle = state.mappings().first()
+    return dict(idle) if idle else {"status": "not_started"}
+
+
+class Counters(BaseModel):
+    examined: int = Field(ge=0, le=200)
+    unverified: int = Field(ge=0, le=200)
+    ineligible: int = Field(ge=0, le=200)
+    unavailable: int = Field(ge=0, le=200)
+
+
+class SliceResult(BaseModel):
+    rows: list[dict[str, Any]] = Field(max_length=8)
+    cursor: dict[str, Any]
+    done: bool
+    pages_read: int = Field(ge=0, le=1)
+    counts: Counters
+
+
+class Receipt(BaseModel):
+    attempt: UUID
+    result: SliceResult | None = None
+    failure: tuple[Literal["retry", "blocked", "failed"], str, int] | None = None
+
+
+@router.post("/api/crawl/worker/{source}/finish", include_in_schema=False)
+async def finish_work(source: str, request: Request, key: CollectorKey = "") -> dict[str, str]:
+    await authenticate_collector(source, key)
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > 750_000:
+            raise HTTPException(413)
+        body.extend(part)
+    try:
+        receipt = Receipt.model_validate_json(body)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid receipt") from exc
+    if (receipt.result is None) == (receipt.failure is None):
+        raise HTTPException(422, "Expected one outcome")
+    if receipt.failure and (
+        not re.fullmatch(r"[a-z0-9_]{1,80}", receipt.failure[1])
+        or not 0 <= receipt.failure[2] <= 2147483647
+    ):
+        raise HTTPException(422, "Invalid failure")
+    if receipt.result:
+        result = receipt.result
+        if not isinstance(result.cursor.get("page"), int) or result.cursor["page"] < 1:
+            raise HTTPException(422, "Invalid cursor")
+        for job in result.rows:
+            url = urlsplit(str(job.get("source_url", "")))
+            if (
+                url.scheme != "https"
+                or url.netloc != HOSTS[source]
+                or not job.get("platform_job_id")
+            ):
+                raise HTTPException(422, "Invalid source record")
+    async with engine.connect() as conn:
+        selected = await conn.execute(
+            text("""SELECT attempt,source,updated_at AS started_at
+            FROM jobradar_private.crawl_scans WHERE attempt=:id AND source=:board
+            AND status='running' AND runner='python'"""),
+            {"id": receipt.attempt, "board": source},
+        )
+        row = selected.mappings().first()
+    if not row:
+        raise HTTPException(409, "Lease is no longer current")
+    statement = result_sql(
+        dict(row), receipt.result.model_dump() if receipt.result else None, receipt.failure
+    )
+    try:
+        await commit_result(statement)
+    except Exception as exc:
+        if getattr(exc, "sqlstate", None) == "P0001" and "stale crawl lease" in str(exc):
+            raise HTTPException(409, "Lease is no longer current") from exc
+        raise
+    return {"status": "committed"}
