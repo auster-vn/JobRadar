@@ -59,7 +59,15 @@ async def claim_work(source: str, key: CollectorKey = "") -> dict[str, Any]:
         )
         row = result.mappings().first()
         if row:
-            return {"claim": dict(row)}
+            claim = dict(row)
+            cursor = claim["cursor_state"]
+            if "pending" not in cursor and "scheduled_day" in cursor:
+                seen = await conn.scalars(
+                    text("SELECT * FROM jobradar_private.crawl_verified_cards(:board,:scan_day)"),
+                    {"board": source, "scan_day": cursor["scheduled_day"]},
+                )
+                cursor["verified_signatures"] = list(seen)
+            return {"claim": claim}
         state = await conn.execute(
             text("""SELECT status,wait_seconds FROM (
               SELECT 0 priority,status,
@@ -80,6 +88,7 @@ class Counters(BaseModel):
     unverified: int = Field(ge=0, le=200)
     ineligible: int = Field(ge=0, le=200)
     unavailable: int = Field(ge=0, le=200)
+    duplicates: int = Field(default=0, ge=0, le=200)
 
 
 class SliceResult(BaseModel):
@@ -129,7 +138,7 @@ async def finish_work(source: str, request: Request, key: CollectorKey = "") -> 
                 raise HTTPException(422, "Invalid source record")
     async with engine.connect() as conn:
         selected = await conn.execute(
-            text("""SELECT attempt,source,updated_at AS started_at
+            text("""SELECT attempt,source,day::text AS scheduled_day,updated_at AS started_at
             FROM jobradar_private.crawl_scans WHERE attempt=:id AND source=:board AND day<=:day
             AND status='running' AND runner='python'"""),
             {"id": receipt.attempt, "board": source, "day": day},

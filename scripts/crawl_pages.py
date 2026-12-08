@@ -1,6 +1,7 @@
 """Read a single source page or resume the unprocessed detail cards on that page."""
 
 import hashlib
+import json
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -18,7 +19,7 @@ from scrapers.topcv import scraper as topcv
 from scrapers.topcv.parser import parse_listing as parse_topcv
 from scrapers.vietnamworks import scraper as vietnamworks
 from scrapers.vietnamworks.parser import parse_search_response
-from scripts.daily_it_ingestion import HOSTS, record, verified_detail
+from scripts.daily_it_ingestion import HOSTS, VN, record, verified_detail
 
 DETAILS_PER_SLICE = 8
 
@@ -67,6 +68,13 @@ def signature(ids: list[str]) -> str:
     return hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
 
 
+def listing_signature(job: RawJobValidator) -> str:
+    card = job.model_dump(mode="json", exclude={"posted_at", "scraped_at"})
+    # Public listings often express posting time as a relative age.
+    card["posted_day"] = job.posted_at.astimezone(VN).date().isoformat()
+    return hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 async def collect_slice(
     source: str,
     cursor: dict[str, Any],
@@ -76,7 +84,7 @@ async def collect_slice(
 ) -> dict[str, Any]:
     page = int(cursor.get("page", 1))
     seen = datetime.now(UTC)
-    counts = {"examined": 0, "unverified": 0, "ineligible": 0, "unavailable": 0}
+    counts = {"examined": 0, "unverified": 0, "ineligible": 0, "unavailable": 0, "duplicates": 0}
     rows: dict[str, dict[str, object]] = {}
     total_pages = cursor.get("total_pages")
     pending = cursor.get("pending")
@@ -121,10 +129,17 @@ async def collect_slice(
             if is_it_role(j.title, category=j.it_category, specialist_board=source == "itviec")
         }
         counts["ineligible"] += len(jobs) - len(candidates)
-        pending = [j.model_dump(mode="json") for j in candidates.values()]
+        confirmed = set(cursor.get("verified_signatures", [])) if html_board else set()
+        pending = []
+        for candidate in candidates.values():
+            if confirmed and listing_signature(candidate) in confirmed:
+                counts["duplicates"] += 1
+            else:
+                pending.append(candidate.model_dump(mode="json"))
     limit = detail_limit if html_board else len(pending)
     for item in pending[:limit]:
         job = RawJobValidator.model_validate(item)
+        original_card = job
         if html_board:
             url = urlsplit(str(job.source_url))
             if url.scheme != "https" or url.netloc != HOSTS[source]:
@@ -148,6 +163,8 @@ async def collect_slice(
         if row is None:
             counts["ineligible"] += 1
         else:
+            if html_board:
+                row["listing_signature"] = listing_signature(original_card)
             rows[job.platform_job_id] = row
     remaining = pending[limit:]
     next_cursor: dict[str, Any] = {
