@@ -196,3 +196,24 @@ async def test_runner_can_resume_only_topcv(monkeypatch: pytest.MonkeyPatch, tmp
     )
     assert await worker.main() == 0
     assert boards == ["topcv"]
+
+
+@pytest.mark.asyncio
+async def test_restarted_collector_uses_the_saved_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from scripts import run_python_collector as worker
+
+    async def post(api, path, body=None):
+        if path.endswith("/finish"):
+            return {"status": "committed"}
+        return {"claim": {"attempt": "fixture", "cursor_state": {"page": 7, "min_interval": 20}}}
+
+    async def collect(claim, client, *, detail_limit, timeout_seconds):
+        assert detail_limit == 4
+        return None, ("retry", "http_429", 900)
+
+    monkeypatch.setattr(worker, "post", post)
+    monkeypatch.setattr(worker, "collect_outcome", collect)
+    async with httpx.AsyncClient() as api:
+        assert await worker.run(api, "topcv", 1) == "slice_limit"

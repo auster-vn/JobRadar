@@ -59,6 +59,10 @@ async def run(api: httpx.AsyncClient, source: str, slices: int | None) -> str:
                 await asyncio.sleep(max(5, min(900, int(state.get("wait_seconds") or 5))))
                 continue
             claim = state["claim"]
+            saved_interval = int(claim["cursor_state"].get("min_interval", 0))
+            if saved_interval > interval:
+                interval = min(30, saved_interval)
+                client.increase_minimum_interval(interval)
             # Leave time for the listing, robots policy and commit within the four-minute lease.
             detail_limit = min(DETAILS_PER_SLICE, 80 // interval)
             result, failure = await collect_outcome(

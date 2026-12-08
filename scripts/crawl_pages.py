@@ -31,6 +31,7 @@ def html_page(
     source: str, html: str, page: int
 ) -> tuple[list[RawJobValidator], bool, list[str], int | None]:
     soup = BeautifulSoup(html, "html.parser")
+    total_pages: int | None
     if source == "topcv":
         jobs = parse_topcv(html)
         main = soup.select_one(".job-list-search-result") or soup
