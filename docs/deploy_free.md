@@ -100,3 +100,60 @@ Nguồn: [Render Free](https://render.com/docs/free),
 [Vercel Hobby](https://vercel.com/docs/plans/hobby),
 [Supabase pricing](https://supabase.com/pricing),
 [Upstash Redis pricing](https://upstash.com/pricing/redis).
+
+## Thu thập tin IT hằng ngày
+
+Đăng ký một job trong cron-job.org, chọn **POST** đến URL của Edge Function. Thêm header
+`X-JobRadar-Cron-Key` bằng giá trị của secret `jobradar_daily_cron_key` trong Supabase Vault.
+Để trống body. Lịch đề xuất là **07:05 hằng ngày, Asia/Ho_Chi_Minh**. URL dùng cho project khác có dạng:
+
+~~~text
+https://<project-ref>.supabase.co/functions/v1/daily-scrape
+~~~
+
+POST trả 202 cùng mã batch theo nguồn, rồi scraper ghi vào PostgreSQL trong nền.
+GET cùng URL và header trả trạng thái trong ngày Việt Nam, số tin tìm thấy, thêm mới, cập nhật
+và lỗi. Khi tất cả nguồn đã hoàn tất hoặc đang chạy, POST trả `already_triggered`.
+Một nguồn trả 403 hoặc không có tin xác minh được sẽ mang trạng thái lỗi.
+
+Worker Python lúc **07:15** đọc `scripts/hosted/claim_cron_sources.sql`, lưu các hàng trả về
+thành mảng JSON và chạy `python -m scripts.daily_it_ingestion --claims claims.json --out <thư-mục-mới>`.
+Chỉ áp dụng các file của những nguồn đã nhận. Mỗi giao dịch khóa đúng lượt trước khi ghi kết quả,
+nên một lượt đến muộn không thể ghi đè lượt mới. Worker có thể nhận các nguồn của ngày nếu cron
+chưa được cài. Nếu không có hàng trả về, lượt hằng ngày đã được xử lý.
+
+Edge Function kiểm tối đa 8 trang chi tiết từ trang danh sách đầu của mỗi nguồn ITviec/TopCV
+và 3 trang API VietnamWorks. Worker Python mặc định đọc 3 trang và kiểm tối đa 40 trang chi tiết
+cho mỗi nguồn ITviec/TopCV, dùng robots.txt, giới hạn tốc độ và kiểm tra ngày hết hạn.
+
+Để triển khai trên project mới, chạy `scripts/hosted/cron_setup.sql` bằng tài khoản quản trị,
+rồi chạy hai lệnh dưới đây ở thư mục gốc. Tên nguồn và URL nguồn được cố định trong mã.
+Khóa cron chỉ dùng để gọi endpoint này và có thể thay trong Vault.
+
+~~~bash
+uv run --locked python -m scripts.build_cron_assets
+supabase functions deploy daily-scrape --project-ref "$PROJECT_REF" --no-verify-jwt
+~~~
+
+Để chạy thủ công từ thư mục gốc, dùng thư mục đầu ra mới cho mỗi lượt.
+
+~~~bash
+uv run --locked --with socksio==1.0.0 python -m scripts.daily_it_ingestion --out /tmp/jr-run-001
+~~~
+
+Collector xuất một giao dịch SQL cho mỗi nguồn. Khi chạy chế độ `--claims`, chỉ nguồn được nhận mới có file SQL. Khi vận hành bằng PostgreSQL CLI, dùng kết nối đã cấu hình bằng biến môi trường PG* hoặc PGSERVICE và chạy từng file với psql.
+
+~~~bash
+for board in itviec topcv vietnamworks; do
+  psql -X -v ON_ERROR_STOP=1 -f "/tmp/jr-run-001/$board.sql" || exit 1
+done
+~~~
+
+Mỗi giao dịch cập nhật công ty, bản ghi nguồn và tin tuyển dụng theo cặp khóa nền tảng–mã tin. File đã áp dụng có thể chạy lại với cùng batch ID. Chỉ đóng tin đã đến hạn của nguồn tương ứng. Nếu nguồn lỗi hoặc trả về toàn kết quả không xác minh được, collector trả mã 1. Vẫn áp dụng các file đã xuất để ghi nhận cả phần thành công lẫn phần lỗi. Kiểm tra kết quả từng nguồn bằng truy vấn sau.
+
+~~~sql
+SELECT platform, started_at, completed_at, status, jobs_found, jobs_new, jobs_updated, errors
+FROM public.scrape_batches
+ORDER BY started_at DESC
+LIMIT 12;
+~~~

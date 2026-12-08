@@ -23,3 +23,23 @@ test("salary workflow remains usable on mobile", async ({page}) => {
     .toBe(true);
   await page.screenshot({path: "test-results/salary-mobile.png", fullPage: true});
 });
+
+test("mobile navigation opens the personal pages and restores focus on Escape", async ({page}) => {
+  await page.goto("/");
+  const navigation = page.getByRole("navigation", {name: "Điều hướng di động"});
+  const more = navigation.getByRole("button", {name: "Thêm"});
+  const menu = page.getByRole("dialog", {name: "Cá nhân"});
+
+  await more.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(more).toBeFocused();
+
+  for (const [label, path] of [["Hồ sơ", "/profile"], ["Thông báo", "/alerts"]]) {
+    await more.click();
+    await menu.getByRole("link", {name: label}).click();
+    await expect(page).toHaveURL(new RegExp(path + "$"));
+    await expect(menu).toBeHidden();
+  }
+});
