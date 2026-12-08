@@ -8,8 +8,10 @@ from sqlalchemy import text
 
 from api.core.database import session_factory
 from api.main import app
-from api.models import Company, Job, ScrapeBatch, UserProfile
+from api.models import Company, Job, SalaryObservation, ScrapeBatch, UserProfile
 from api.routers import analytics
+from api.routers.salary import predict_salary, salary_benchmark
+from api.schemas.salary import SalaryPredictionRequest
 from api.services.job_experience_backfill import backfill_job_experience
 from api.services.job_title_backfill import backfill_job_titles
 from api.services.profile_security import load_cv_text, set_profile_owner
@@ -454,3 +456,51 @@ async def test_market_reports_only_include_open_non_demo_jobs() -> None:
             [segment] = rows
             assert segment["sample_size"] == 3
             assert segment["median_salary"] == 20_000_000
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio(loop_scope="module")
+async def test_salary_aggregates_match_complete_title_and_city() -> None:
+    async with session_factory() as session:
+        title = "CI Backend Developer"
+        city = "Ho Chi Minh"
+        for role, location, salary in (
+            (title, city, 20_000_000),
+            (title, city, 25_000_000),
+            (title, city, 30_000_000),
+            ("Junior" + title, city, 15_000_000),
+            (title, city + " City Annex", 12_000_000),
+        ):
+            session.add(
+                SalaryObservation(
+                    source="integration_test",
+                    source_record_id=uuid.uuid4().hex,
+                    source_snapshot_date=date.today(),
+                    title=role,
+                    title_normalized=role,
+                    job_level="mid",
+                    location=location,
+                    salary_min=Decimal(salary),
+                    salary_max=Decimal(salary),
+                )
+            )
+        await session.flush()
+        request = SalaryPredictionRequest(
+            title=title.lower(), location=city, level="mid", experience_years=4
+        )
+        prediction = await predict_salary(request, session)
+        assert prediction.source == "market_quantiles"
+        assert prediction.sample_size == 3
+        assert (prediction.salary_p25, prediction.salary_estimate, prediction.salary_p75) == (
+            22_500_000,
+            25_000_000,
+            27_500_000,
+        )
+
+        benchmark = await salary_benchmark(request.title, session, request.level, request.location)
+        segments = benchmark["segments"]
+        assert isinstance(segments, list)
+        assert len(segments) == 1
+        segment = segments[0]
+        assert segment["sample_size"] == prediction.sample_size
+        assert segment["median"] == prediction.salary_estimate

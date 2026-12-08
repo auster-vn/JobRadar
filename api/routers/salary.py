@@ -30,9 +30,9 @@ async def predict_salary(
                   END AS midpoint
                   FROM salary_market_data
                   WHERE true
-                    AND title_normalized ILIKE '%' || cast(:title as text) || '%'
+                    AND lower(title_normalized) = lower(trim(cast(:title as text)))
                     AND job_level = cast(:level as text)
-                    AND location ILIKE '%' || cast(:location as text) || '%'
+                    AND lower(location) = lower(trim(cast(:location as text)))
                     AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
                     AND (
                       (is_live AND source_snapshot_date >= current_date - interval '6 months')
@@ -176,12 +176,12 @@ async def salary_benchmark(
               min(source_snapshot_date) AS period_start,
               max(source_snapshot_date) AS period_end
             FROM salary_market_data
-            WHERE title_normalized ILIKE '%' || cast(:title AS text) || '%'
+            WHERE lower(title_normalized) = lower(trim(cast(:title AS text)))
               AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
               AND (cast(:level AS text) IS NULL OR job_level = cast(:level AS text))
               AND (
                 cast(:location AS text) IS NULL
-                OR location ILIKE '%' || cast(:location AS text) || '%'
+                OR lower(location) = lower(trim(cast(:location AS text)))
               )
               AND (
                 (is_live AND source_snapshot_date >= current_date - interval '6 months')
