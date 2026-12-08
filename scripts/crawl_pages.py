@@ -27,10 +27,12 @@ class ListingChanged(ValueError):
     pass
 
 
-def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator], bool]:
+def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator], bool, list[str]]:
     soup = BeautifulSoup(html, "html.parser")
     if source == "topcv":
         jobs = parse_topcv(html)
+        main = soup.select_one(".job-list-search-result") or soup
+        ids = [str(n["data-job-id"]) for n in main.select(".job-item-search-result[data-job-id]")]
         pager = soup.select_one("#job-listing-paginate-text")
         count = re.search(
             r"(\d+)\s*/\s*(\d+)\s*trang", pager.get_text(" ", strip=True) if pager else "", re.I
@@ -40,6 +42,7 @@ def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator],
         last = page >= int(count[2])
     else:
         jobs = parse_itviec(html)
+        ids = [str(n["data-job-key"]) for n in soup.select("div.job-card[data-job-key]")]
         next_link = soup.select_one("link[rel~=next][href],a[rel~=next][href]")
         if next_link:
             target = urlsplit(str(next_link["href"]))
@@ -50,7 +53,7 @@ def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator],
             raise ListingChanged("unverified_last_page")
     if not jobs:
         raise ListingChanged("no_listing_cards")
-    return jobs, last
+    return jobs, last, ids
 
 
 def signature(ids: list[str]) -> str:
@@ -87,8 +90,8 @@ async def collect_slice(
                 listing = topcv.listing_url(page)
             else:
                 listing = itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
-            jobs, last = html_page(source, await client.get(listing, use_cache=False), page)
-            ids = [j.platform_job_id for j in jobs]
+            jobs, last, ids = html_page(source, await client.get(listing, use_cache=False), page)
+            counts["unverified"] += len(set(ids) - {j.platform_job_id for j in jobs})
         else:
             raise ValueError("Unknown source")
         previous = fingerprint
