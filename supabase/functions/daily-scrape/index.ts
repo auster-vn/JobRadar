@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
         CASE WHEN status='completed' OR (status='partial' AND last_error='unverified_details')
              THEN pages_read END) AS total_pages,
       CASE WHEN status='retry' THEN next_try END AS retry_at,
-      pages_read,examined,observations,jobs_new,jobs_updated,unverified,ineligible,unavailable,
+      pages_read,examined,observations,jobs_new,jobs_updated,unverified,ineligible,unavailable,duplicates_skipped,
       last_error,updated_at FROM jobradar_private.crawl_scans WHERE day=${day} ORDER BY source`;
     const batches = await sql`SELECT r.day::text,r.source,r.attempt AS batch_id,
       CASE WHEN r.status='running' AND r.lease_until<=now() THEN 'interrupted' ELSE r.status END AS status,

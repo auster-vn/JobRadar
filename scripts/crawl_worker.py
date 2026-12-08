@@ -91,6 +91,11 @@ def result_sql(
             "counts": result["counts"],
             "rows": result["rows"],
         }
+        scheduled_day = claim.get("scheduled_day") or claim.get("cursor_state", {}).get(
+            "scheduled_day"
+        )
+        if scheduled_day is not None:
+            batch["scheduled_day"] = str(scheduled_day)
         sql = (HOSTED / "apply_job_batch.sql").read_text().strip()
         body = (
             sql.removeprefix("BEGIN;")

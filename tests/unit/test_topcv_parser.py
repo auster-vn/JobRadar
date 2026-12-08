@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+import pytest
+
 from scrapers.topcv.parser import listing_page_count, parse_listing
 from scripts.crawl_pages import html_page
 
@@ -61,3 +63,44 @@ def test_queue_keeps_the_source_page_count() -> None:
     assert total == 7 and not last
     _, last, _, total = html_page("topcv", HTML.replace("/ 7 trang", "/ 1 trang"), 1)
     assert total == 1 and last
+
+
+@pytest.mark.asyncio
+async def test_collector_skips_only_current_verified_listing_cards() -> None:
+    import json
+    from datetime import timedelta
+    from typing import cast
+
+    from scrapers.common.http_client import EthicalHttpClient
+    from scripts.crawl_pages import collect_slice
+
+    class Source:
+        listing = HTML
+        detail_requests = 0
+
+        async def get(self, url: str, *, use_cache: bool = True) -> str:
+            if "tim-viec-lam" in url:
+                return self.listing
+            self.detail_requests += 1
+            today = datetime.now(UTC).date()
+            detail = {
+                "@type": "JobPosting",
+                "hiringOrganization": {"name": "Example Technology"},
+                "title": "Machine Learning Engineer Fresher",
+                "datePosted": (today - timedelta(days=2)).isoformat(),
+                "validThrough": (today + timedelta(days=14)).isoformat(),
+            }
+            return '<script type="application/ld+json">' + json.dumps(detail) + "</script>"
+
+    source = Source()
+    client = cast(EthicalHttpClient, source)
+    first = await collect_slice("topcv", {"page": 1}, client)
+    verified = first["rows"][0]["listing_signature"]
+    repeated = await collect_slice("topcv", {"page": 1, "verified_signatures": [verified]}, client)
+    assert source.detail_requests == 1 and repeated["counts"]["duplicates"] == 1
+    assert repeated["rows"] == [] and repeated["pages_read"] == 1
+    source.listing = HTML.replace("12.5 - 19.5", "15 - 22")
+    changed = await collect_slice("topcv", {"page": 1, "verified_signatures": [verified]}, client)
+    assert source.detail_requests == 2 and changed["rows"][0]["listing_signature"] != verified
+    await collect_slice("topcv", {"page": 1}, client)
+    assert source.detail_requests == 3

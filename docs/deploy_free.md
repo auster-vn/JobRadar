@@ -125,7 +125,7 @@ VietnamWorks duyệt các trang tìm kiếm toàn ngành rồi chọn theo nhóm
 Tin từ ITviec và TopCV phải khớp tin chi tiết, nhà tuyển dụng và thời hạn. Tin cũ đã tới hạn sẽ đóng.
 Mỗi nguồn có tiến độ, khóa ngắn hạn và số liệu riêng. `completed` là đã đến cuối danh sách nguồn.
 `partial` cho biết còn chi tiết chưa xác minh được hoặc đã quá 30 giờ kể từ 07:05 của ngày lên lịch.
-`blocked`, `retry` và `failed` đi kèm nguyên nhân. Số lượt ghi có thể gồm cùng một tin xuất hiện trên nhiều trang.
+`blocked`, `retry` và `failed` đi kèm nguyên nhân. Số lượt ghi có thể gồm cùng một tin xuất hiện trên nhiều trang. Với ITviec và TopCV, `duplicates_skipped` đếm thẻ tin có nội dung trùng với lần xác minh gần nhất trong cùng lượt quét. Khi thẻ thay đổi hoặc bắt đầu lượt ngày mới, bộ thu kiểm tra lại chi tiết. Chỉ những tin còn hiệu lực và đã ghi thành công mới được dùng để đối chiếu.
 LinkedIn được loại khỏi lịch thu thập.
 Cơ sở dữ liệu dùng khóa nền tảng và mã tin để cập nhật đúng tin hiện có.
 

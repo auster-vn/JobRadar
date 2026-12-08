@@ -14,6 +14,8 @@ BEGIN
   END IF;
 END $migration$;
 
+ALTER TABLE jobradar_private.crawl_scans ADD COLUMN IF NOT EXISTS duplicates_skipped integer NOT NULL DEFAULT 0;
+
 -- Store a source's learned pace with its run so recovery cannot reset it.
 ALTER TABLE jobradar_private.crawl_scans ADD COLUMN IF NOT EXISTS request_interval_seconds
   integer NOT NULL DEFAULT 0 CHECK (request_interval_seconds BETWEEN 0 AND 30);
@@ -45,7 +47,7 @@ LANGUAGE sql AS $$
   WHERE r.day=w.day AND w.day<=through_day AND w.ready_at<=now() AND r.source=board AND r.runner=collector
     AND ((r.status IN ('queued','retry') AND r.next_try<=now())
       OR (r.status='running' AND r.lease_until<=now()))
-  RETURNING r.source,r.attempt,r.cursor_state ||
+  RETURNING r.source,r.attempt,r.cursor_state || jsonb_build_object('scheduled_day',r.day) ||
     CASE WHEN r.request_interval_seconds>0 THEN jsonb_build_object('min_interval',r.request_interval_seconds)
          ELSE '{}'::jsonb END,now()
 $$;

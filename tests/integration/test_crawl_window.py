@@ -36,8 +36,36 @@ async def test_crawl_window_and_scoped_claims() -> None:
                 INSERT INTO vault.secrets VALUES ('jobradar_crawl_worker_key','fixture-only');
                 CREATE VIEW vault.decrypted_secrets AS SELECT * FROM vault.secrets;
             """)
-            for filename in ("crawl_queue.sql", "collector_routes.sql"):
+            for filename in ("crawl_queue.sql", "collector_routes.sql", "batch_manifest.sql"):
                 await db.execute((HOSTED / filename).read_text())
+            await db.execute("""
+                WITH raw AS (
+                  INSERT INTO public.raw_jobs(platform,platform_job_id,scraped_at,processed)
+                  VALUES ('topcv','window-card-fixture',now(),true) RETURNING id
+                ), company AS (
+                  INSERT INTO public.companies(name,name_normalized)
+                  VALUES ('Window fixture','window-card-fixture') RETURNING id
+                )
+                INSERT INTO public.jobs
+                  (platform,platform_job_id,title,raw_job_id,company_id,expires_at)
+                SELECT 'topcv','window-card-fixture','Developer',raw.id,company.id,
+                  now()+interval '1 day' FROM raw,company;
+                INSERT INTO jobradar_private.batch_manifests
+                  (batch_id,source,normalizer,payload_sha256,payload)
+                SELECT gen_random_uuid(),'topcv','it-crawl-v2','fixture',jsonb_build_object(
+                  'scheduled_day','2060-03-01','started',stamp,'rows',jsonb_build_array(
+                    jsonb_build_object('platform_job_id','window-card-fixture',
+                      'listing_signature',sig,'expires_at',now()+interval '1 day')))
+                FROM (VALUES(now()-interval '1 hour','older'),(now(),'current')) history(stamp,sig);
+            """)
+            cards = "SELECT * FROM jobradar_private.crawl_verified_cards('topcv',$1)"
+            assert await db.fetchval(cards, "2060-03-01") == "current"
+            assert not await db.fetch(cards, "2060-03-02")
+            await db.execute(
+                "UPDATE public.jobs SET is_active=false WHERE platform='topcv' "
+                "AND platform_job_id='window-card-fixture'"
+            )
+            assert not await db.fetch(cards, "2060-03-01")
             await db.execute("""
                 INSERT INTO jobradar_private.crawl_scans(day,source,status,next_try,cursor_state)
                 VALUES ('2060-03-01','topcv','retry','2060-03-02 15:00+07','{"page":9}'),
