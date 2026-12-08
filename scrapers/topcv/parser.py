@@ -56,7 +56,8 @@ def parse_listing(html: str, *, now: datetime | None = None) -> list[RawJobValid
     soup = BeautifulSoup(html, "html.parser")
     timestamp = now or datetime.now(UTC)
     jobs: list[RawJobValidator] = []
-    for card in soup.select(".job-item-search-result[data-job-id]"):
+    main = soup.select_one(".job-list-search-result")
+    for card in (main or soup).select(".job-item-search-result[data-job-id]"):
         job_id = card.get("data-job-id")
         title_node = card.select_one("h3.title a[href*='/viec-lam/'] span")
         company_node = card.select_one(".company-name")
@@ -83,6 +84,7 @@ def parse_listing(html: str, *, now: datetime | None = None) -> list[RawJobValid
         jobs.append(
             RawJobValidator(
                 platform="topcv",
+                it_category=main is not None,
                 platform_job_id=job_id.strip(),
                 source_url=source_url,
                 title=_text(title_node),

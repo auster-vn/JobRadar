@@ -21,6 +21,7 @@ from nlp.location_normalizer import normalize_locations
 from nlp.salary_parser import parse_salary
 from nlp.title_normalizer import LEVEL_PATTERNS, normalize_title
 from scrapers.common.http_client import EthicalHttpClient
+from scrapers.common.it_scope import is_it_role
 from scrapers.common.validator import RawJobValidator
 from scrapers.itviec.scraper import ITViecScraper
 from scrapers.topcv.scraper import TopCVScraper
@@ -28,19 +29,12 @@ from scrapers.vietnamworks.scraper import VietnamWorksScraper
 from workers.scrape_tasks import _normalize_company
 
 SOURCES = ("itviec", "topcv", "vietnamworks")
-HOSTS = {"itviec": "itviec.com", "topcv": "www.topcv.vn", "vietnamworks": "www.vietnamworks.com"}
+HOSTS = {
+    "itviec": "itviec.com",
+    "topcv": "www.topcv.vn",
+    "vietnamworks": "www.vietnamworks.com",
+}
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
-TECH = re.compile(
-    r"developer|engineer|architect|analyst|devops|tester|phần mềm|phân tích nghiệp vụ|"
-    r"lập trình|an ninh|bảo mật|an toàn thông tin|công nghệ thông tin|kiểm thử|dữ liệu|"
-    r"quản trị (mạng|hệ thống)|\b(it|cntt|sdet|soc|sap|qa|agile|product owner|scrum)\b",
-    re.I,
-)
-EXCLUDE = re.compile(
-    r"marketing|kinh doanh|\bsales\b|livestream|accountant|trợ lý|onsite japan|onsite in japan|"
-    r"vận hành máy|\bcnc\b|graphic design|quảng cáo|cửa hàng",
-    re.I,
-)
 LOG = logging.getLogger(__name__)
 
 
@@ -99,8 +93,18 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
                 "PART_TIME": "part_time",
                 "INTERN": "internship",
             }
+            places = node.get("jobLocation", [])
+            if not isinstance(places, list):
+                places = [places]
+            addresses = [
+                p["address"]
+                for p in places
+                if isinstance(p, dict) and isinstance(p.get("address"), dict)
+            ]
+            cities = [a.get("addressRegion") or a.get("addressLocality") for a in addresses]
             return job.model_copy(
                 update={
+                    "location": job.location or [c for c in cities if isinstance(c, str) and c],
                     "posted_at": instant(posted),
                     "expires_at": instant(expiry, end=True),
                     "skills": list(
@@ -118,7 +122,9 @@ def record(job: RawJobValidator, seen: datetime) -> dict[str, object] | None:
         return None
     if not job.expires_at or not (job.posted_at <= seen < job.expires_at):
         return None
-    if EXCLUDE.search(job.title) or not TECH.search(job.title):
+    if not is_it_role(
+        job.title, category=job.it_category, specialist_board=job.platform == "itviec"
+    ):
         return None
     company = _normalize_company(job.company_name)
     locations = normalize_locations(job.location)
@@ -193,7 +199,9 @@ async def collect(
             remaining = details
             for job in jobs:
                 if source != "vietnamworks":
-                    if not TECH.search(job.title) or EXCLUDE.search(job.title):
+                    if not is_it_role(
+                        job.title, category=job.it_category, specialist_board=source == "itviec"
+                    ):
                         continue
                     url = urlsplit(str(job.source_url))
                     if url.scheme != "https" or url.netloc != HOSTS[source]:

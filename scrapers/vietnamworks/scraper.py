@@ -44,7 +44,7 @@ class VietnamWorksScraper:
     def _payload(page: int) -> dict[str, object]:
         return {
             "userId": 0,
-            "query": "it phan mem",
+            "query": "",
             "filter": [],
             "ranges": [],
             "order": [],

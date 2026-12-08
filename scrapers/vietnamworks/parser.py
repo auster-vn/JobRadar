@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 from bs4 import BeautifulSoup
 
 from nlp.experience_parser import parse_experience_years
+from scrapers.common.it_scope import is_it_role
 from scrapers.common.validator import JobLevel, RawJobValidator
 
 IT_FUNCTIONS = {
@@ -128,7 +129,8 @@ def parse_search_response(payload: object) -> tuple[list[RawJobValidator], int]:
         if any(item.get(flag) is False for flag in ("isActive", "isOnline", "isApproved")):
             continue
         function = item.get("jobFunctionsV3")
-        if isinstance(function, dict) and function.get("jobFunctionV3Name") not in IT_FUNCTIONS:
+        category = isinstance(function, dict) and function.get("jobFunctionV3Name") in IT_FUNCTIONS
+        if not is_it_role(title, category=category):
             continue
         canonical = item.get("canonical")
         slug = f"{_slug(title)}-{job_id}-jv"
@@ -166,6 +168,7 @@ def parse_search_response(payload: object) -> tuple[list[RawJobValidator], int]:
             RawJobValidator(
                 platform="vietnamworks",
                 platform_job_id=str(job_id),
+                it_category=category,
                 source_url=f"https://www.vietnamworks.com/{slug}",
                 title=title.strip(),
                 company_name=company.strip(),
@@ -181,7 +184,7 @@ def parse_search_response(payload: object) -> tuple[list[RawJobValidator], int]:
                 expires_at=_api_datetime(item.get("expiredOn"), field="expiredOn"),
             )
         )
-    return jobs, pages
+    return list({job.platform_job_id: job for job in jobs}.values()), pages
 
 
 def parse_listing(html: str, *, now: datetime | None = None) -> list[RawJobValidator]:

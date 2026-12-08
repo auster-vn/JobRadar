@@ -6,9 +6,13 @@ from scrapers.common.http_client import EthicalHttpClient
 from scrapers.common.validator import RawJobValidator
 from scrapers.topcv.parser import listing_page_count, parse_listing
 
-LISTING_URL = "https://www.topcv.vn/tim-viec-lam-cong-nghe-thong-tin"
+LISTING_URL = "https://www.topcv.vn/tim-viec-lam-cong-nghe-thong-tin-cr257?category_family=r257"
 JOB_CARD_SELECTOR = ".job-item-search-result[data-job-id]"
 MAX_PAGES_PER_RUN = 10
+
+
+def listing_url(page: int) -> str:
+    return LISTING_URL if page == 1 else f"{LISTING_URL}&page={page}"
 
 
 class SourceBlockedError(RuntimeError):
@@ -67,7 +71,7 @@ class TopCVScraper:
         page = 1
         browser_required = False
         while page <= min(max_pages, available_pages):
-            url = LISTING_URL if page == 1 else f"{LISTING_URL}?page={page}"
+            url = listing_url(page)
             if browser_required:
                 assert renderer is not None
                 html = await self._render(client, renderer, url)
