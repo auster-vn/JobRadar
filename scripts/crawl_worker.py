@@ -18,7 +18,7 @@ from sqlalchemy import text
 from api.core.config import get_settings
 from api.core.database import engine
 from scrapers.common.http_client import EthicalHttpClient, RobotsDeniedError
-from scripts.crawl_pages import ListingChanged, collect_slice
+from scripts.crawl_pages import DETAILS_PER_SLICE, ListingChanged, collect_slice
 
 BOARDS = ("itviec", "topcv", "vietnamworks")
 PYTHON_BOARDS = ("itviec", "topcv")
@@ -108,11 +108,17 @@ def result_sql(
 
 
 async def collect_outcome(
-    claim: dict[str, Any], client: EthicalHttpClient
+    claim: dict[str, Any],
+    client: EthicalHttpClient,
+    *,
+    detail_limit: int = DETAILS_PER_SLICE,
+    timeout_seconds: int = 100,
 ) -> tuple[dict[str, Any] | None, tuple[str, str, int] | None]:
     try:
-        async with asyncio.timeout(100):
-            result = await collect_slice(claim["source"], claim["cursor_state"], client)
+        async with asyncio.timeout(timeout_seconds):
+            result = await collect_slice(
+                claim["source"], claim["cursor_state"], client, detail_limit=detail_limit
+            )
     except Exception as exc:
         return None, error_state(exc)
     return result, None

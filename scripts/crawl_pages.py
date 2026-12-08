@@ -61,7 +61,11 @@ def signature(ids: list[str]) -> str:
 
 
 async def collect_slice(
-    source: str, cursor: dict[str, Any], client: EthicalHttpClient
+    source: str,
+    cursor: dict[str, Any],
+    client: EthicalHttpClient,
+    *,
+    detail_limit: int = DETAILS_PER_SLICE,
 ) -> dict[str, Any]:
     page = int(cursor.get("page", 1))
     seen = datetime.now(UTC)
@@ -106,7 +110,7 @@ async def collect_slice(
         }
         counts["ineligible"] += len(jobs) - len(candidates)
         pending = [j.model_dump(mode="json") for j in candidates.values()]
-    limit = DETAILS_PER_SLICE if html_board else len(pending)
+    limit = detail_limit if html_board else len(pending)
     for item in pending[:limit]:
         job = RawJobValidator.model_validate(item)
         if html_board:

@@ -137,6 +137,8 @@ mỗi hai phút khi còn việc đến hạn. Mỗi đợt ghi dữ liệu và v
 
 ITviec và TopCV dùng bộ thu Python hiện có. Tác vụ lúc 07:15 giờ Việt Nam nhận việc của hai nguồn
 qua HTTPS, tiếp tục đến hết danh sách và ngừng khi nguồn từ chối truy cập.
+Bộ thu nghỉ tối thiểu 10 giây giữa các yêu cầu TopCV và 5 giây với ITviec. Khi nguồn trả HTTP 429,
+worker giữ mốc thử lại do hệ thống ghi, tăng khoảng nghỉ giữa các yêu cầu tiếp theo và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
 Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
 trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`.
 Nếu một tiến trình bị ngắt, bộ thu cùng nguồn có thể nhận phần việc còn lại sau khi lease hết bốn phút.

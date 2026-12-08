@@ -124,3 +124,49 @@ def test_receipt_rejects_foreign_urls_before_database(monkeypatch: pytest.Monkey
     }
     with TestClient(app) as api:
         assert api.post("/api/crawl/worker/topcv/finish", json=body).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_topcv_rate_limit_slows_same_client_and_shrinks_detail_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import Any
+
+    import httpx
+
+    from scrapers.common.http_client import EthicalHttpClient
+    from scripts import run_python_collector as worker
+
+    limits: list[int] = []
+    delays: list[float] = []
+    receipts: list[dict[str, Any]] = []
+
+    async def collect(
+        claim: dict[str, Any], client: EthicalHttpClient, *, detail_limit: int, timeout_seconds: int
+    ) -> tuple[None, tuple[str, str, int]]:
+        assert timeout_seconds < 240
+        limits.append(detail_limit)
+        return None, ("retry", "http_429", 1200)
+
+    async def api_post(
+        api: httpx.AsyncClient, path: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        if path.endswith("/finish"):
+            assert body is not None
+            receipts.append(body)
+            return {"status": "committed"}
+        return {"claim": {"source": "topcv", "attempt": "test", "cursor_state": {"page": 1}}}
+
+    original = EthicalHttpClient.increase_minimum_interval
+
+    def slow(client: EthicalHttpClient, seconds: float) -> None:
+        delays.append(seconds)
+        original(client, seconds)
+
+    monkeypatch.setattr(worker, "post", api_post)
+    monkeypatch.setattr(worker, "collect_outcome", collect)
+    monkeypatch.setattr(EthicalHttpClient, "increase_minimum_interval", slow)
+    async with httpx.AsyncClient() as api:
+        assert await worker.run(api, "topcv", 3) == "slice_limit"
+    assert limits == [8, 4, 2] and delays == [20, 30, 30]
+    assert all(r["failure"] == ("retry", "http_429", 1200) for r in receipts)
