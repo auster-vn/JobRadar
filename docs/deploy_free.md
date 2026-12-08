@@ -139,6 +139,9 @@ mỗi hai phút khi còn việc đến hạn. Mỗi đợt ghi dữ liệu và v
 
 ITviec và TopCV dùng bộ thu Python hiện có. Tác vụ lúc 07:15 giờ Việt Nam nhận việc của hai nguồn
 qua HTTPS, tiếp tục đến hết danh sách và ngừng khi nguồn từ chối truy cập.
+Tác vụ cũng kiểm tra lúc 01:15, 13:15 và 19:15 để khôi phục riêng nguồn đã ngừng xử lý.
+Các lần kiểm tra này chỉ nhận lượt đã tồn tại và đã quá cả thời gian chờ của nguồn lẫn thời gian giữ khóa ít nhất năm phút. Một worker đang lưu tiến độ tiếp tục giữ nguồn của mình.
+Lượt chính vẫn bắt đầu mỗi ngày lúc 07:05 qua cron-job.org. Tác vụ 07:15 có thể khởi tạo cùng lượt nếu cần. Khóa ngày và nguồn ngăn tạo lượt trùng.
 Bộ thu nghỉ tối thiểu 10 giây giữa các yêu cầu TopCV và 5 giây với ITviec. Khi nguồn trả HTTP 429,
 worker lưu cả mốc thử lại và khoảng nghỉ mới vào lượt quét. Khởi động lại worker vẫn giữ khoảng nghỉ đã học và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
 Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
