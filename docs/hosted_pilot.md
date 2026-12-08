@@ -40,3 +40,18 @@ SELECT issued.id, invitation.code FROM issued CROSS JOIN invitation;
 ```
 
 Teams enter the code under **Thử nghiệm theo đội** on the report. The browser keeps it for that tab session. The API verifies the segment and data version and counts a view, successful download, saved report or confirmed hiring use once per event ID. Repeated visits count toward query coverage, while activation and return count distinct teams. The 14-day SLA window includes only dates whose 30-hour deadline has passed. Treat a window with fewer than 14 tracked days per source as incomplete. Query `scripts/hosted/pilot_metrics.sql` for team activation, week-over-week returns, real use, mobile p75 and the source SLA. The frontend collects LCP, INP and CLS on the three public core routes, omits cookies from submissions, and honors Do Not Track and Global Privacy Control. Lab browser runs with WebDriver are excluded.
+
+### Staging recovery exercise, 8 December 2026
+
+The recovery exercise used the isolated PostgreSQL fixture from the pilot load test. The operator exported a 506,428-byte custom PostgreSQL dump and a separate roles dump without passwords. After stopping the source, the operator restored both into a newly initialized local cluster with a separate administrator. The database restore used one transaction and stopped on errors.
+
+| Check on restored database | Observed result |
+|---|---|
+| Job and salary row counts | 254 jobs and 3,261 rows in the salary view, matching the source |
+| Published version | `387273a577e41fc1ceafbfa66be7a5020be16f1dd3c7462028f237dcc1878722` |
+| Published report and private inputs | SHA-256 matched before and after restore for both |
+| Cohort reconciliation | All six sample counts and medians agreed with the archived observations |
+| Dataset rollback | Closing one staging posting produced a second version. Pointing the restored database back to the original version returned the original report. The second version remained readable by its pinned version. |
+| Permissions | The anonymous role could read the published aggregate and had no usage privilege on the private schema. |
+
+The exercise covered the staging PostgreSQL data, dataset rollback and read grants. A managed Supabase recovery time and hosting-provider backup coverage still require a separate measurement.
