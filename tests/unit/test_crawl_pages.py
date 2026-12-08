@@ -65,9 +65,12 @@ def test_cursor_survives_a_partial_page() -> None:
             return "<html>missing structured posting</html>"
 
     client = cast(EthicalHttpClient, Client())
-    first = asyncio.run(collect_slice("topcv", {"page": 3, "last": True, "pending": jobs}, client))
+    first = asyncio.run(
+        collect_slice("topcv", {"page": 3, "total_pages": 3, "last": True, "pending": jobs}, client)
+    )
     assert not first["done"] and first["pages_read"] == 0 and len(first["cursor"]["pending"]) == 2
     second = asyncio.run(collect_slice("topcv", first["cursor"], client))
+    assert first["cursor"]["total_pages"] == second["cursor"]["total_pages"] == 3
     assert second["done"] and second["pages_read"] == 1 and second["counts"]["unverified"] == 2
 
 
@@ -170,3 +173,47 @@ async def test_topcv_rate_limit_slows_same_client_and_shrinks_detail_batch(
         assert await worker.run(api, "topcv", 3) == "slice_limit"
     assert limits == [8, 4, 2] and delays == [20, 30, 30]
     assert all(r["failure"] == ("retry", "http_429", 1200) for r in receipts)
+
+
+@pytest.mark.asyncio
+async def test_runner_can_resume_only_topcv(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    import sys
+
+    from scripts import run_python_collector as worker
+
+    ticket = tmp_path / "ticket"
+    ticket.write_text("a" * 64)
+    ticket.chmod(0o600)
+    boards = []
+
+    async def collect(api, source, slices):
+        boards.append(source)
+        return "completed"
+
+    monkeypatch.setattr(worker, "run", collect)
+    monkeypatch.setattr(
+        sys, "argv", ["collector", "--token-file", str(ticket), "--source", "topcv"]
+    )
+    assert await worker.main() == 0
+    assert boards == ["topcv"]
+
+
+@pytest.mark.asyncio
+async def test_restarted_collector_uses_the_saved_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from scripts import run_python_collector as worker
+
+    async def post(api, path, body=None):
+        if path.endswith("/finish"):
+            return {"status": "committed"}
+        return {"claim": {"attempt": "fixture", "cursor_state": {"page": 7, "min_interval": 20}}}
+
+    async def collect(claim, client, *, detail_limit, timeout_seconds):
+        assert detail_limit == 4
+        return None, ("retry", "http_429", 900)
+
+    monkeypatch.setattr(worker, "post", post)
+    monkeypatch.setattr(worker, "collect_outcome", collect)
+    async with httpx.AsyncClient() as api:
+        assert await worker.run(api, "topcv", 1) == "slice_limit"

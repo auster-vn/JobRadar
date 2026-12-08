@@ -28,6 +28,10 @@ Deno.serve(async (req) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(stamp.getTime()) ||
         stamp.toISOString().slice(0,10) !== day) return json({error:"invalid_day"},400);
     const sources = await sql`SELECT source,runner,status,last_render_error,(cursor_state->>'page')::integer AS page,
+      coalesce((cursor_state->>'total_pages')::integer,
+        CASE WHEN status='completed' OR (status='partial' AND last_error='unverified_details')
+             THEN pages_read END) AS total_pages,
+      CASE WHEN status='retry' THEN next_try END AS retry_at,
       pages_read,examined,observations,jobs_new,jobs_updated,unverified,ineligible,unavailable,
       last_error,updated_at FROM jobradar_private.crawl_scans WHERE day=${day} ORDER BY source`;
     const batches = await sql`SELECT r.day::text,r.source,r.attempt AS batch_id,

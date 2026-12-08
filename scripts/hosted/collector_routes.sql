@@ -14,6 +14,13 @@ BEGIN
   END IF;
 END $migration$;
 
+-- Store a source's learned pace with its run so recovery cannot reset it.
+ALTER TABLE jobradar_private.crawl_scans ADD COLUMN IF NOT EXISTS request_interval_seconds
+  integer NOT NULL DEFAULT 0 CHECK (request_interval_seconds BETWEEN 0 AND 30);
+UPDATE jobradar_private.crawl_scans SET request_interval_seconds=CASE source WHEN 'topcv' THEN 20 ELSE 10 END
+  WHERE runner='python' AND status IN ('queued','running','retry')
+    AND last_error='http_429' AND request_interval_seconds=0;
+
 -- A source stays on its oldest unfinished run, including while that run is waiting.
 CREATE OR REPLACE FUNCTION jobradar_private.crawl_work_state(board text, collector text,
     as_of timestamptz DEFAULT now())
@@ -38,7 +45,9 @@ LANGUAGE sql AS $$
   WHERE r.day=w.day AND w.day<=through_day AND w.ready_at<=now() AND r.source=board AND r.runner=collector
     AND ((r.status IN ('queued','retry') AND r.next_try<=now())
       OR (r.status='running' AND r.lease_until<=now()))
-  RETURNING r.source,r.attempt,r.cursor_state,now()
+  RETURNING r.source,r.attempt,r.cursor_state ||
+    CASE WHEN r.request_interval_seconds>0 THEN jsonb_build_object('min_interval',r.request_interval_seconds)
+         ELSE '{}'::jsonb END,now()
 $$;
 CREATE OR REPLACE FUNCTION jobradar_private.claim_routed_crawl(board text, collector text)
 RETURNS TABLE(source text,attempt uuid,cursor_state jsonb,started_at timestamptz)

@@ -4,6 +4,7 @@ import asyncpg
 import pytest
 
 from api.core.config import get_settings
+from scripts.crawl_worker import encoded
 
 HOSTED = Path(__file__).resolve().parents[2] / "scripts" / "hosted"
 
@@ -70,6 +71,23 @@ async def test_crawl_window_and_scoped_claims() -> None:
             )
             assert await db.fetchval(claim)
             assert not await db.fetchval(claim)
+            attempt = await db.fetchval(
+                "SELECT attempt FROM jobradar_private.crawl_scans WHERE source='topcv' "
+                "AND status='running'"
+            )
+            failure = encoded({"status": "retry", "reason": "http_429", "delay": 900})
+            await db.execute(
+                (HOSTED / "fail_slice.sql")
+                .read_text()
+                .replace("CLAIM_UUID", str(attempt))
+                .replace("ENCODED_RESULT", failure)
+            )
+            assert not await db.fetchval(claim)
+            assert await db.fetchval(
+                "SELECT request_interval_seconds=20 AND next_try>=now()+interval '900 seconds' "
+                "FROM jobradar_private.crawl_scans WHERE source='topcv' AND day="
+                "(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+            )
         finally:
             await transaction.rollback()
     finally:

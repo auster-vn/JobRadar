@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from scrapers.topcv.parser import listing_page_count, parse_listing
+from scripts.crawl_pages import html_page
 
 HTML = """
 <div class="job-item-search-result" data-job-id="2224804">
@@ -53,3 +54,10 @@ def test_branded_employer_posting_uses_matching_job_id() -> None:
         == "https://www.topcv.vn/brand/acme/tuyen-dung/business-analyst-j42.html"
     )
     assert not parse_listing(html.replace("analyst-j42", "analyst-j24"))
+
+
+def test_queue_keeps_the_source_page_count() -> None:
+    _, last, _, total = html_page("topcv", HTML, 1)
+    assert total == 7 and not last
+    _, last, _, total = html_page("topcv", HTML.replace("/ 7 trang", "/ 1 trang"), 1)
+    assert total == 1 and last

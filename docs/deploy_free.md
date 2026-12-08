@@ -116,6 +116,7 @@ Trong cron-job.org, tạo một HTTP job với các giá trị sau.
 Lần POST đầu trong ngày trả HTTP 202. Gọi lại cùng ngày trả HTTP 200 và giữ nguyên tiến độ.
 GET cùng URL và header trả `sources` với số trang đã đọc hết, trang hiện tại, số tin đã xét, số lượt ghi,
 tin thêm mới, cập nhật, chi tiết chưa xác minh được và lý do lỗi. `batches` giữ số liệu của bộ thu thập cũ.
+Trường `total_pages` là số trang nguồn công bố ở lần đọc danh sách gần nhất, hoặc số trang đã xác nhận khi đến cuối danh sách. Giá trị có thể đổi khi nguồn cập nhật. `null` nghĩa là chưa biết tổng số trang. Khi nguồn giới hạn tốc độ, `retry_at` cho biết thời điểm được thử lại.
 Thêm `?day=YYYY-MM-DD` vào URL của lệnh GET để xem một ngày cụ thể.
 Mã 401 báo khóa sai hoặc thiếu. Mã 503 báo API chưa thể thao tác với cơ sở dữ liệu.
 
@@ -139,7 +140,7 @@ mỗi hai phút khi còn việc đến hạn. Mỗi đợt ghi dữ liệu và v
 ITviec và TopCV dùng bộ thu Python hiện có. Tác vụ lúc 07:15 giờ Việt Nam nhận việc của hai nguồn
 qua HTTPS, tiếp tục đến hết danh sách và ngừng khi nguồn từ chối truy cập.
 Bộ thu nghỉ tối thiểu 10 giây giữa các yêu cầu TopCV và 5 giây với ITviec. Khi nguồn trả HTTP 429,
-worker giữ mốc thử lại do hệ thống ghi, tăng khoảng nghỉ giữa các yêu cầu tiếp theo và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
+worker lưu cả mốc thử lại và khoảng nghỉ mới vào lượt quét. Khởi động lại worker vẫn giữ khoảng nghỉ đã học và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
 Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
 trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`. Qua nửa đêm, bộ thu tiếp tục lượt cũ trước khi nhận lượt mới của cùng nguồn và giữ thời gian chờ do nguồn yêu cầu.
 Nếu một tiến trình bị ngắt, bộ thu cùng nguồn có thể nhận phần việc còn lại sau khi lease hết bốn phút.
@@ -159,6 +160,7 @@ psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT jobradar_private.collector_ticket()' > 
 uv run --locked python -m scripts.run_python_collector --token-file "$ticket"
 ~~~
 
+Dùng `--source topcv` hoặc `--source itviec` để tiếp tục riêng một nguồn bị gián đoạn.
 Để kiểm tra nhanh, thêm `--slices 1` để xử lý một đợt của mỗi nguồn. API quản trị giữ quyền ghi vào PostgreSQL,
 xác thực nguồn và lượt đang sở hữu checkpoint. Khóa cron công khai cho người vận hành lịch chỉ cho phép
 kích hoạt và xem trạng thái. Vé worker dùng riêng cho hai API nhận việc và trả kết quả.
