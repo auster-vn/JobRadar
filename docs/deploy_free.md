@@ -116,6 +116,7 @@ Trong cron-job.org, tạo một HTTP job với các giá trị sau.
 Lần POST đầu trong ngày trả HTTP 202. Gọi lại cùng ngày trả HTTP 200 và giữ nguyên tiến độ.
 GET cùng URL và header trả `sources` với số trang đã đọc hết, trang hiện tại, số tin đã xét, số lượt ghi,
 tin thêm mới, cập nhật, chi tiết chưa xác minh được và lý do lỗi. `batches` giữ số liệu của bộ thu thập cũ.
+Trường `total_pages` là số trang nguồn công bố ở lần đọc danh sách gần nhất, hoặc số trang đã xác nhận khi đến cuối danh sách. Giá trị có thể đổi khi nguồn cập nhật. `null` nghĩa là chưa biết tổng số trang. Khi nguồn giới hạn tốc độ, `retry_at` cho biết thời điểm được thử lại.
 Thêm `?day=YYYY-MM-DD` vào URL của lệnh GET để xem một ngày cụ thể.
 Mã 401 báo khóa sai hoặc thiếu. Mã 503 báo API chưa thể thao tác với cơ sở dữ liệu.
 
@@ -159,6 +160,7 @@ psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT jobradar_private.collector_ticket()' > 
 uv run --locked python -m scripts.run_python_collector --token-file "$ticket"
 ~~~
 
+Dùng `--source topcv` hoặc `--source itviec` để tiếp tục riêng một nguồn bị gián đoạn.
 Để kiểm tra nhanh, thêm `--slices 1` để xử lý một đợt của mỗi nguồn. API quản trị giữ quyền ghi vào PostgreSQL,
 xác thực nguồn và lượt đang sở hữu checkpoint. Khóa cron công khai cho người vận hành lịch chỉ cho phép
 kích hoạt và xem trạng thái. Vé worker dùng riêng cho hai API nhận việc và trả kết quả.

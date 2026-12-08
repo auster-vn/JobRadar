@@ -80,6 +80,7 @@ async def run(api: httpx.AsyncClient, source: str, slices: int | None) -> str:
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--token-file", required=True, type=Path)
+    parser.add_argument("--source", choices=PYTHON_BOARDS, help="Resume only this board")
     parser.add_argument("--slices", type=int, help="Bound each board for a smoke run")
     args = parser.parse_args()
     if args.slices is not None and args.slices < 1:
@@ -89,15 +90,16 @@ async def main() -> int:
     key = args.token_file.read_text().strip()
     if not re.fullmatch("[0-9a-f]{64}", key):
         parser.error("Invalid ticket")
+    boards = (args.source,) if args.source else PYTHON_BOARDS
     async with httpx.AsyncClient(
         base_url=API, follow_redirects=False, timeout=100, headers={"X-JobRadar-Collector-Key": key}
     ) as api:
         results = await asyncio.gather(
-            *(run(api, source, args.slices) for source in PYTHON_BOARDS), return_exceptions=True
+            *(run(api, source, args.slices) for source in boards), return_exceptions=True
         )
     states = {
         s: r if isinstance(r, str) else type(r).__name__
-        for s, r in zip(PYTHON_BOARDS, results, strict=True)
+        for s, r in zip(boards, results, strict=True)
     }
     print(json.dumps(states))
     return int(

@@ -27,7 +27,9 @@ class ListingChanged(ValueError):
     pass
 
 
-def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator], bool, list[str]]:
+def html_page(
+    source: str, html: str, page: int
+) -> tuple[list[RawJobValidator], bool, list[str], int | None]:
     soup = BeautifulSoup(html, "html.parser")
     if source == "topcv":
         jobs = parse_topcv(html)
@@ -39,7 +41,10 @@ def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator],
         )
         if not count or int(count[1]) != page:
             raise ListingChanged("missing_or_wrong_page")
-        last = page >= int(count[2])
+        total_pages = int(count[2])
+        if total_pages < page:
+            raise ListingChanged("unexpected_page_count")
+        last = page == total_pages
     else:
         jobs = parse_itviec(html)
         ids = [str(n["data-job-key"]) for n in soup.select("div.job-card[data-job-key]")]
@@ -49,11 +54,12 @@ def html_page(source: str, html: str, page: int) -> tuple[list[RawJobValidator],
             if parse_qs(target.query).get("page") != [str(page + 1)]:
                 raise ListingChanged("unexpected_next_page")
         last = next_link is None
+        total_pages = page if last else None
         if last and not soup.select_one("a[rel~=prev],link[rel~=prev],.pagination,.page-item"):
             raise ListingChanged("unverified_last_page")
     if not jobs:
         raise ListingChanged("no_listing_cards")
-    return jobs, last, ids
+    return jobs, last, ids, total_pages
 
 
 def signature(ids: list[str]) -> str:
@@ -71,6 +77,7 @@ async def collect_slice(
     seen = datetime.now(UTC)
     counts = {"examined": 0, "unverified": 0, "ineligible": 0, "unavailable": 0}
     rows: dict[str, dict[str, object]] = {}
+    total_pages = cursor.get("total_pages")
     pending = cursor.get("pending")
     last = cursor.get("last", False)
     fingerprint = cursor.get("fingerprint", "")
@@ -83,18 +90,22 @@ async def collect_slice(
                 policy_url=vietnamworks.LISTING_URL,
                 use_cache=False,
             )
-            jobs, total = parse_search_response(payload)
-            if payload["meta"].get("page") != page - 1 or (not payload["data"] and page < total):
+            jobs, total_pages = parse_search_response(payload)
+            if payload["meta"].get("page") != page - 1 or (
+                not payload["data"] and page < total_pages
+            ):
                 raise ListingChanged("unexpected_search_page")
             ids = [str(j["jobId"]) for j in payload["data"]]
             counts["ineligible"] += len(ids) - len(jobs)
-            last = page >= total
+            last = page >= total_pages
         elif html_board:
             if source == "topcv":
                 listing = topcv.listing_url(page)
             else:
                 listing = itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
-            jobs, last, ids = html_page(source, await client.get(listing, use_cache=False), page)
+            jobs, last, ids, total_pages = html_page(
+                source, await client.get(listing, use_cache=False), page
+            )
             counts["unverified"] += len(set(ids) - {j.platform_job_id for j in jobs})
         else:
             raise ValueError("Unknown source")
@@ -142,6 +153,8 @@ async def collect_slice(
         "page": page if remaining or last else page + 1,
         "fingerprint": fingerprint,
     }
+    if total_pages is not None:
+        next_cursor["total_pages"] = total_pages
     if remaining:
         next_cursor.update(pending=remaining, last=last)
     return {
