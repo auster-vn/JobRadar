@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     redis_socket_timeout: float = Field(default=5, gt=0, le=60)
     celery_broker_pool_limit: int = Field(default=2, ge=1, le=100)
     celery_result_expires: int = Field(default=3600, ge=60)
+    enable_published_reports: bool = False
+    enable_pilot_measurements: bool = False
+    enable_profile_embedding: bool = True
     enable_salary_retraining: bool = True
     jwt_secret_key: str = "development-only-secret-change-me"  # noqa: S105
     admin_api_key: str = "development-admin-key"

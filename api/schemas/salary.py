@@ -21,3 +21,4 @@ class SalaryPredictionResponse(BaseModel):
     sources: list[str] = Field(default_factory=list)
     period_start: date | None = None
     period_end: date | None = None
+    dataset_version: str | None = None

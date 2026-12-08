@@ -2,6 +2,7 @@ import "@fontsource-variable/manrope";
 import type {Metadata, Viewport} from "next";
 import type {ReactNode} from "react";
 
+import {PilotVitals} from "@/components/PilotVitals";
 import {AppShell} from "@/components/AppShell";
 import "./globals.css";
 
@@ -21,6 +22,7 @@ export default function RootLayout({children}: Readonly<{children: ReactNode}>) 
       } catch {}`}} /></head>
       <body>
         <AppShell>{children}</AppShell>
+        {process.env.REPORTS_SUPABASE_URL && <PilotVitals/>}
       </body>
     </html>
   );

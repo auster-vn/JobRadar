@@ -1,3 +1,4 @@
+import {PilotActions} from "@/components/PilotActions";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {getReport, getSegment, reportQuery, type Filters} from "@/lib/reports";
@@ -33,9 +34,8 @@ export default async function ReportsPage({searchParams}: {searchParams: Promise
         <tbody><tr><td>{money(segment.p25)}</td><td>{money(segment.median)}</td><td>{money(segment.p75)}</td></tr></tbody></table>
         <p>Nguồn lương: {segment.sources.join(", ")}. Mỗi quan sát dùng trung điểm khoảng lương, hoặc đầu khoảng được công khai. Kỳ lấy mẫu tối đa 6 tháng cho tin mới và 24 tháng cho dữ liệu lịch sử.</p></>
         : <p>Chưa đủ 3 quan sát để công bố phân vị cho phân khúc này.</p>}
-      <div className="hero-actions">{segment.sample_size>=3 && <a className="primary-button" href={"/reports/export?"+query}>Xuất CSV</a>}
-        <Link className="secondary-button" href={"/reports?"+query}>Liên kết cố định</Link>
-        {filters.version && <Link className="secondary-button" href={"/reports?"+new URLSearchParams({title:segment.title,level:segment.level,location:segment.location})}>Xem kỳ mới nhất</Link>}</div>
+      <PilotActions key={query} query={query} enough={segment.sample_size>=3}/>
+      {filters.version && <Link href={"/reports?"+new URLSearchParams({title:segment.title,level:segment.level,location:segment.location})}>Xem kỳ mới nhất</Link>}
     </section>
     <section className="panel"><div className="panel-heading"><div><h2>Kỹ năng trong phân khúc</h2><p>{segment.open_jobs_90d} tin còn mở được đăng trong 90 ngày trước kỳ báo cáo.</p></div></div>
       {segment.skills.length ? <ul className="band-list">{segment.skills.map(s=><li key={s.skill}><strong>{s.skill}</strong><span>{s.job_count} tin</span></li>)}</ul> : <p>Chưa ghi nhận kỹ năng trong kỳ này.</p>}

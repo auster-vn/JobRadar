@@ -15,6 +15,7 @@ type Result = {
   sources: string[];
   period_start: string | null;
   period_end: string | null;
+  dataset_version?: string | null;
 };
 const millions = (value: number) => `${Math.round(value / 100_000) / 10}M`;
 const monthYear = (date: string) => {
@@ -25,6 +26,7 @@ const monthYear = (date: string) => {
 export function SalaryCalculator() {
   const [experience, setExperience] = useState(4);
   const [result, setResult] = useState<Result | null>(null);
+  const [reportLink, setReportLink] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -33,10 +35,10 @@ export function SalaryCalculator() {
     setLoading(true);
     setError("");
     setResult(null);
+    setReportLink(null);
     const data = new FormData(event.currentTarget);
     try {
-      setResult(
-        await apiFetch<Result>("/api/salary/predict", {
+      const response = await apiFetch<Result>("/api/salary/predict", {
           method: "POST",
           body: JSON.stringify({
             title: data.get("title"),
@@ -48,8 +50,12 @@ export function SalaryCalculator() {
               .map((item) => item.trim())
               .filter(Boolean),
           }),
-        }),
-      );
+        });
+      setResult(response);
+      if (response.dataset_version) {
+        const params = new URLSearchParams({version: response.dataset_version, title: String(data.get("title")), level: String(data.get("level")), location: String(data.get("location"))});
+        setReportLink("/reports?" + params);
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -71,6 +77,8 @@ export function SalaryCalculator() {
           <span>Chức danh</span>
           <select name="title" defaultValue="Backend Developer">
             <option>Backend Developer</option>
+            <option>Business Analyst</option>
+            <option>QA Engineer</option>
             <option>Frontend Developer</option>
             <option>Data Engineer</option>
             <option>DevOps Engineer</option>
@@ -155,6 +163,7 @@ export function SalaryCalculator() {
                   ? "Ước tính từ mô hình lương đã công bố."
                   : `Ước tính tham khảo theo cấp độ và kinh nghiệm. Có ${result.sample_size} quan sát phù hợp.`}
             </small>
+            {reportLink && <a href={reportLink}>Xem báo cáo cùng kỳ và tải CSV</a>}
             {result.source === "market_quantiles" && <small>Nguồn: {result.sources.join(", ")}. Bộ lọc phân vị gồm chức danh, cấp độ và địa điểm.</small>}
           </>
         ) : (

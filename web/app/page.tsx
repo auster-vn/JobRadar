@@ -2,7 +2,7 @@ import {
   ArrowRight, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, ChartNoAxesColumnIncreasing, WalletCards,
 } from "lucide-react";
 import Link from "next/link";
-import {getReport, reportsConfigured} from "@/lib/reports";
+import {getReport, reportBands, reportsConfigured} from "@/lib/reports";
 import {JobRow} from "@/components/JobRow";
 import {SalaryBands} from "@/components/SalaryBands";
 import {SkillChart} from "@/components/SkillChart";
@@ -20,7 +20,7 @@ export default async function DashboardPage() {
   const report = reportsConfigured ? await getReport().catch(() => null) : null;
   const [jobs, overview, skills, bands] = await Promise.all([
     getJobs(6), reportsConfigured ? report?.overview ?? null : getMarketOverview(),
-    reportsConfigured ? report?.skills.slice(0,6) ?? null : getSkillDemand(6), getSalaryBands(),
+    reportsConfigured ? report?.skills.slice(0,6) ?? null : getSkillDemand(6), reportsConfigured ? reportBands(report) : getSalaryBands(),
   ]);
   const metrics = [
     {label: "Tin đang mở", value: overview?.active_jobs, icon: BriefcaseBusiness, tone: "clay"},

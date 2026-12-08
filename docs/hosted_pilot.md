@@ -18,6 +18,23 @@ Each release keeps its segment observation IDs and normalized inputs in `jobrada
 
 ## Evaluation
 
+The salary calculator reads the published cohort and returns its version for the six report segments. Other requests use the live API. Under the hosted configuration, scrape-age metrics include the three external collectors even when Celery is off.
+
 Use `tests/load/pilot.js` on isolated staging with 10 then 25 requests per second for 15 minutes each. Supply `STAGING_URL` and `RATE`; record cold starts and real user measurements separately. Public aggregations count real open listings, with the latest complete batch per source. Three to nineteen salary observations are labelled as a small sample. The report shows age and completeness per source.
 
 Before expanding, record the 14-day source SLA, independent source rights, costs, trial-team use in two different weeks, and a temporally held-out ML evaluation on new adequately sampled segments. Source rights and billing require owner evidence. Do not infer either from public listing availability or synthetic tests.
+
+## Pilot teams and mobile measurements
+
+Apply Alembic revision `009_pilot_measurements` for the hosted API. When Render provides its Git SHA, the hosted start command enables report reads and first-party metrics, and leaves the optional CV embedding worker off. CV skill extraction and deletion run synchronously. The self-hosted worker can be enabled separately.
+
+Issue a private invitation after a real team agrees to participate. Run the following statement in the operator database session and give the resulting one-time display value directly to the team. The database stores only its digest. No invitation codes belong in Git, report URLs or telemetry.
+
+```sql
+WITH invitation AS MATERIALIZED (SELECT replace(gen_random_uuid()::text,'-','') AS code),
+issued AS (INSERT INTO jobradar_private.pilot_teams(invite_hash)
+  SELECT sha256(convert_to(code,'UTF8')) FROM invitation RETURNING id)
+SELECT issued.id, invitation.code FROM issued CROSS JOIN invitation;
+```
+
+Teams enter the code under **Thử nghiệm theo đội** on the report. The browser keeps it for that tab session. The API verifies the segment and data version and counts a view, successful download, saved report or confirmed hiring use once per event ID. Repeated visits count toward query coverage, while activation and return count distinct teams. The 14-day SLA window includes only dates whose 30-hour deadline has passed. Treat a window with fewer than 14 tracked days per source as incomplete. Query `scripts/hosted/pilot_metrics.sql` for team activation, week-over-week returns, real use, mobile p75 and the source SLA. The frontend collects LCP, INP and CLS on the three public core routes, omits cookies from submissions, and honors Do Not Track and Global Privacy Control. Lab browser runs with WebDriver are excluded.

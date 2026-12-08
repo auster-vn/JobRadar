@@ -6,6 +6,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from api.core.config import get_settings
 from api.core.database import get_session
 from api.core.security import get_current_user
 from api.models import Job, User, UserProfile
@@ -62,7 +63,8 @@ async def upload_cv(
     profile.skills = sorted({*profile.skills, *extracted.required, *extracted.nice_to_have})
     await session.commit()
     await session.refresh(profile)
-    embed_profile.delay(str(user.id))
+    if get_settings().enable_profile_embedding:
+        embed_profile.delay(str(user.id))
     return ProfileResponse.model_validate(profile)
 
 
