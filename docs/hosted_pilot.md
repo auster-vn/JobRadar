@@ -22,6 +22,8 @@ The salary calculator reads the published cohort and returns its version for the
 
 Use `tests/load/pilot.js` on isolated staging with 10 then 25 requests per second for 15 minutes each. Supply `STAGING_URL` and `RATE`; record cold starts and real user measurements separately. Public aggregations count real open listings, with the latest complete batch per source. Three to nineteen salary observations are labelled as a small sample. The report shows the last nonempty successful import and the latest daily scan status per source. The SLA counts each source once per scheduled day. A completed page inside an unfinished scan does not close that day.
 
+The [8 December load measurements](evidence/pilot_load_2026-12-08.json) record p50 and p95 for each route group, dropped iterations, response counts and the dataset version.
+
 Before expanding, record the 14-day source SLA, independent source rights, costs, trial-team use in two different weeks, and a temporally held-out ML evaluation on new adequately sampled segments. Source rights and billing require owner evidence. Do not infer either from public listing availability or synthetic tests.
 
 ## Pilot teams and mobile measurements
