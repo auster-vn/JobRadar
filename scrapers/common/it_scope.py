@@ -30,11 +30,6 @@ UNRELATED = re.compile(
     r"\b(?:security guard|bao ve|graphic designer)\b",
     re.I,
 )
-IT_BOARD_ROLE = re.compile(
-    r"\b(?:qa|qc|ba|po|cto|cio|designer|architect|engineer|analyst|product manager|"
-    r"project manager|technical lead|delivery manager|consultant|technical presales)\b",
-    re.I,
-)
 
 
 def fold(value: str) -> str:
@@ -49,8 +44,5 @@ def is_it_role(title: str, *, category: bool = False, specialist_board: bool = F
     normalized = fold(title)
     return bool(
         TECH.search(normalized)
-        or (
-            not UNRELATED.search(normalized)
-            and (category or (specialist_board and IT_BOARD_ROLE.search(normalized)))
-        )
+        or ((category or specialist_board) and not UNRELATED.search(normalized))
     )

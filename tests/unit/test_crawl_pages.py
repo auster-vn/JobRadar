@@ -29,6 +29,7 @@ def test_it_families(title: str) -> None:
 
 def test_category_disambiguates_roles() -> None:
     assert is_it_role("Delivery Manager", category=True)
+    assert is_it_role("Incident Commander", specialist_board=True)
     assert not is_it_role("Sales Executive")
     assert not is_it_role("Production QA")
     assert not is_it_role("Civil Engineer", specialist_board=True)

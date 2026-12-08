@@ -39,10 +39,24 @@ def _relative_posted_at(value: str, now: datetime) -> datetime:
     return now - timedelta(days=30 * count)
 
 
-def _job_url(card: Tag) -> str | None:
-    node = card.select_one("h3.title a[href*='/viec-lam/']")
-    href = node.get("href") if node else None
-    return _canonical_url(href) if isinstance(href, str) else None
+def _job_link(card: Tag, job_id: str) -> tuple[Tag, str] | None:
+    if not job_id.isascii() or not job_id.isdecimal():
+        return None
+    for node in card.select("h3.title a[href]"):
+        href = node.get("href")
+        if not isinstance(href, str):
+            continue
+        url = _canonical_url(href)
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.netloc != "www.topcv.vn":
+            continue
+        if (parsed.path.startswith("/viec-lam/") and parsed.path.endswith(f"/{job_id}.html")) or (
+            parsed.path.startswith("/brand/")
+            and "/tuyen-dung/" in parsed.path
+            and parsed.path.endswith(f"-j{job_id}.html")
+        ):
+            return node, url
+    return None
 
 
 def _experience(value: str) -> tuple[int | None, int | None]:
@@ -59,17 +73,14 @@ def parse_listing(html: str, *, now: datetime | None = None) -> list[RawJobValid
     main = soup.select_one(".job-list-search-result")
     for card in (main or soup).select(".job-item-search-result[data-job-id]"):
         job_id = card.get("data-job-id")
-        title_node = card.select_one("h3.title a[href*='/viec-lam/'] span")
-        company_node = card.select_one(".company-name")
-        source_url = _job_url(card)
-        if (
-            not isinstance(job_id, str)
-            or not job_id.strip()
-            or not title_node
-            or not company_node
-            or source_url is None
-        ):
+        if not isinstance(job_id, str):
             continue
+        link = _job_link(card, job_id)
+        company_node = card.select_one(".company-name")
+        if not link or not company_node:
+            continue
+        anchor, source_url = link
+        title_node = anchor.select_one("span") or anchor
 
         logo = card.select_one(".avatar img")
         logo_url = logo.get("data-src") or logo.get("src") if logo else None

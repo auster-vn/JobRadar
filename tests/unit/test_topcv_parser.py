@@ -38,3 +38,18 @@ def test_parse_current_topcv_card_contract() -> None:
 def test_parse_topcv_page_count() -> None:
     assert listing_page_count(HTML) == 7
     assert listing_page_count("<html></html>") == 1
+
+
+def test_branded_employer_posting_uses_matching_job_id() -> None:
+    html = """<div class="job-list-search-result">
+    <div class="job-item-search-result" data-job-id="42">
+    <h3 class="title"><a href="/brand/acme/tuyen-dung/business-analyst-j42.html?ref=homepage">
+    Business Analyst</a></h3>
+    <span class="company-name">ACME</span></div></div>"""
+    (job,) = parse_listing(html)
+    assert job.it_category and job.title == "Business Analyst"
+    assert (
+        str(job.source_url)
+        == "https://www.topcv.vn/brand/acme/tuyen-dung/business-analyst-j42.html"
+    )
+    assert not parse_listing(html.replace("analyst-j42", "analyst-j24"))
