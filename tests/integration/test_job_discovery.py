@@ -117,7 +117,8 @@ async def test_discovery_on_labeled_catalogue() -> None:
         assert sum(ranked_scores) / len(JUDGMENTS) == 1.0
         assert sum(baseline_scores) < sum(ranked_scores)
         print(
-            f"nDCG@3 on {len(JUDGMENTS)} fixed queries: ranked {sum(ranked_scores) / len(JUDGMENTS):.3f}, "
+            f"nDCG@3 on {len(JUDGMENTS)} fixed queries: "
+            f"ranked {sum(ranked_scores) / len(JUDGMENTS):.3f}, "
             f"recency {sum(baseline_scores) / len(JUDGMENTS):.3f}"
         )
         await session.rollback()

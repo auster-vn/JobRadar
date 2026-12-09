@@ -34,6 +34,20 @@ Dashboard lấy danh sách khởi đầu khi máy chủ dựng trang. Chỉ bộ
 - Bộ hồi quy trong `tests/integration/test_job_discovery.py` dùng 10 truy vấn có đáp án cố định. Với mỗi truy vấn, tin đúng vai trò có mức liên quan 3, tin chỉ nhắc từ khóa có mức 1. Đối chứng sắp cùng tập ứng viên theo ngày đăng. nDCG@3 đo việc đưa tin có nhãn cao lên đầu. Bản này đạt nDCG@3 1,000 và đối chứng đạt 0,710 trên dữ liệu dựng sẵn.
 - Chi phí hiện tại gồm lượt gõ đã dừng và lượt tải mục gợi ý. Hai endpoint dùng hạn mức sẵn có của API theo danh tính hoặc IP và metric thời gian theo đường dẫn. Gợi ý từ khóa tổng hợp trực tiếp, chi phí tăng theo kích thước tập tin đang mở.
 
+## Đo hiệu năng thử nghiệm
+
+PostgreSQL 16 cục bộ chứa 3.200 tin tổng hợp cùng 3 tin mẫu CI. Mỗi tin tổng hợp có mô tả khoảng 1.600 ký tự, phân bổ qua 50 doanh nghiệp. Mỗi trường hợp chạy tuần tự một lần làm nóng và 13 lần đo từ đầu hàm API đến khi nhận danh sách, gồm thời gian truy vấn. Đơn vị là mili giây.
+
+| Trường hợp | p50 | p95 |
+|---|---:|---:|
+| Gợi ý tiền tố `py` | 52 | 59 |
+| Gợi ý không có thuật ngữ khớp | 52 | 55 |
+| Dashboard chưa có lựa chọn | 17 | 60 |
+| Dashboard tìm Python | 77 | 83 |
+| Dashboard tìm Python Backend, Middle, Hà Nội | 105 | 120 |
+
+Các số đo trên dùng một người gọi và DB cùng máy. Độ trễ người dùng trên hosted còn có mạng, proxy và thời gian khởi động Render.
+
 ## Cải tiến sau khi thu được dữ liệu pilot
 
 | Mục tiêu | Phép đo hoặc thử nghiệm | Điều kiện ra quyết định |
