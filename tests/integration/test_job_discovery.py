@@ -6,8 +6,10 @@ from datetime import UTC, datetime, timedelta
 from math import log2
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
-from api.core.database import session_factory
+from api.core.config import get_settings
 from api.models import Company, Job
 from api.routers.discovery import recommended_jobs, suggestions
 from api.routers.jobs import list_jobs
@@ -32,7 +34,9 @@ JUDGMENTS = [
 async def test_discovery_on_labeled_catalogue() -> None:
     now = datetime.now(UTC)
     location = f"test-{uuid.uuid4()}"
-    async with session_factory() as session:
+    # asyncpg connections belong to the event loop that opened them.
+    engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
+    async with AsyncSession(engine) as session:
         employers = [
             Company(name=f"Đại Việt {i}", name_normalized=str(uuid.uuid4())) for i in range(3)
         ]
