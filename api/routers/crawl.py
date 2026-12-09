@@ -67,7 +67,7 @@ async def claim_work(source: str, key: CollectorKey = "") -> dict[str, Any]:
                     {"board": source, "scan_day": cursor["scheduled_day"]},
                 )
                 cursor["verified_signatures"] = list(seen)
-            return {"claim": claim}
+            return {"claim": claim, "supports_interrupted_slice": True}
         state = await conn.execute(
             text("""SELECT status,wait_seconds FROM (
               SELECT 0 priority,status,
@@ -117,8 +117,18 @@ async def finish_work(source: str, request: Request, key: CollectorKey = "") -> 
         receipt = Receipt.model_validate_json(body)
     except ValueError as exc:
         raise HTTPException(422, "Invalid receipt") from exc
-    if (receipt.result is None) == (receipt.failure is None):
-        raise HTTPException(422, "Expected one outcome")
+    if receipt.result is None and receipt.failure is None:
+        raise HTTPException(422, "Missing outcome")
+    if receipt.result and receipt.failure:
+        pending = receipt.result.cursor.get("pending")
+        if (
+            receipt.result.done
+            or receipt.result.pages_read
+            or not isinstance(pending, list)
+            or not pending
+        ):
+            raise HTTPException(422, "Interrupted page must retain the pending detail")
+
     if receipt.failure and (
         not re.fullmatch(r"[a-z0-9_]{1,80}", receipt.failure[1])
         or not 0 <= receipt.failure[2] <= 2147483647

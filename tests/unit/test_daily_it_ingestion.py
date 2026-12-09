@@ -43,6 +43,7 @@ def test_accept_verified_dates_and_ignore_tracking_parameters() -> None:
     assert row["location"] == ["Ha Noi"] and row["skills"] == ["Java", "SQL"]
     assert row["salary_max"] == 35_000_000
     assert row["source_url"] == "https://www.topcv.vn/viec-lam/dev/123.html"
+    assert verified_detail(job, html.replace("2026-01-02", "unknown")) is None
     assert record(detail, datetime(2026, 1, 2, 18, tzinfo=UTC)) is None
     assert verified_detail(job, html.replace("Senior Java Developer", "Other Role")) is None
 

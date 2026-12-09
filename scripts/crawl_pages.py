@@ -1,5 +1,6 @@
 """Read a single source page or resume the unprocessed detail cards on that page."""
 
+import asyncio
 import hashlib
 import json
 import re
@@ -10,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from bs4 import BeautifulSoup
 
-from scrapers.common.http_client import EthicalHttpClient
+from scrapers.common.http_client import EthicalHttpClient, RobotsDeniedError
 from scrapers.common.it_scope import is_it_role
 from scrapers.common.validator import RawJobValidator
 from scrapers.itviec import scraper as itviec
@@ -26,6 +27,15 @@ DETAILS_PER_SLICE = 8
 
 class ListingChanged(ValueError):
     pass
+
+
+class DetailInterrupted(Exception):
+    """A source stopped mid-page after the worker processed part of the listing."""
+
+    def __init__(self, checkpoint: dict[str, Any], error: Exception) -> None:
+        super().__init__(str(error))
+        self.checkpoint = checkpoint
+        self.error = error
 
 
 def html_page(
@@ -81,6 +91,7 @@ async def collect_slice(
     client: EthicalHttpClient,
     *,
     detail_limit: int = DETAILS_PER_SLICE,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     page = int(cursor.get("page", 1))
     seen = datetime.now(UTC)
@@ -92,32 +103,35 @@ async def collect_slice(
     fingerprint = cursor.get("fingerprint", "")
     html_board = source in ("itviec", "topcv")
     if pending is None:
-        if source == "vietnamworks":
-            payload = await client.post_json(
-                vietnamworks.SEARCH_URL,
-                vietnamworks.VietnamWorksScraper._payload(page - 1),
-                policy_url=vietnamworks.LISTING_URL,
-                use_cache=False,
-            )
-            jobs, total_pages = parse_search_response(payload)
-            if payload["meta"].get("page") != page - 1 or (
-                not payload["data"] and page < total_pages
-            ):
-                raise ListingChanged("unexpected_search_page")
-            ids = [str(j["jobId"]) for j in payload["data"]]
-            counts["ineligible"] += len(ids) - len(jobs)
-            last = page >= total_pages
-        elif html_board:
-            if source == "topcv":
-                listing = topcv.listing_url(page)
+        async with asyncio.timeout_at(deadline):
+            if source == "vietnamworks":
+                payload = await client.post_json(
+                    vietnamworks.SEARCH_URL,
+                    vietnamworks.VietnamWorksScraper._payload(page - 1),
+                    policy_url=vietnamworks.LISTING_URL,
+                    use_cache=False,
+                )
+                jobs, total_pages = parse_search_response(payload)
+                if payload["meta"].get("page") != page - 1 or (
+                    not payload["data"] and page < total_pages
+                ):
+                    raise ListingChanged("unexpected_search_page")
+                ids = [str(j["jobId"]) for j in payload["data"]]
+                counts["ineligible"] += len(ids) - len(jobs)
+                last = page >= total_pages
+            elif html_board:
+                if source == "topcv":
+                    listing = topcv.listing_url(page)
+                else:
+                    listing = (
+                        itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
+                    )
+                jobs, last, ids, total_pages = html_page(
+                    source, await client.get(listing, use_cache=False), page
+                )
+                counts["unverified"] += len(set(ids) - {j.platform_job_id for j in jobs})
             else:
-                listing = itviec.LISTING_URL if page == 1 else f"{itviec.LISTING_URL}?page={page}"
-            jobs, last, ids, total_pages = html_page(
-                source, await client.get(listing, use_cache=False), page
-            )
-            counts["unverified"] += len(set(ids) - {j.platform_job_id for j in jobs})
-        else:
-            raise ValueError("Unknown source")
+                raise ValueError("Unknown source")
         previous = fingerprint
         fingerprint = signature(ids)
         if page > 1 and fingerprint == previous and ids:
@@ -137,7 +151,8 @@ async def collect_slice(
             else:
                 pending.append(candidate.model_dump(mode="json"))
     limit = detail_limit if html_board else len(pending)
-    for item in pending[:limit]:
+    interruption: Exception | None = None
+    for index, item in enumerate(pending[:limit]):
         job = RawJobValidator.model_validate(item)
         original_card = job
         if html_board:
@@ -146,15 +161,23 @@ async def collect_slice(
                 counts["unverified"] += 1
                 continue
             try:
-                detail = verified_detail(
-                    job,
-                    await client.get(url._replace(query="", fragment="").geturl(), use_cache=False),
-                )
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code not in (404, 410):
+                async with asyncio.timeout_at(deadline):
+                    html = await client.get(
+                        url._replace(query="", fragment="").geturl(), use_cache=False
+                    )
+            except (httpx.HTTPError, RobotsDeniedError, TimeoutError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (
+                    404,
+                    410,
+                ):
+                    counts["unavailable"] += 1
+                    continue
+                if index == 0 and cursor.get("pending") is not None:
                     raise
-                counts["unavailable"] += 1
-                continue
+                interruption = exc
+                limit = index
+                break
+            detail = verified_detail(job, html)
             if detail is None:
                 counts["unverified"] += 1
                 continue
@@ -175,10 +198,13 @@ async def collect_slice(
         next_cursor["total_pages"] = total_pages
     if remaining:
         next_cursor.update(pending=remaining, last=last)
-    return {
+    result = {
         "rows": list(rows.values()),
         "cursor": next_cursor,
         "done": bool(last and not remaining),
         "pages_read": int(not remaining),
         "counts": counts,
     }
+    if interruption is not None:
+        raise DetailInterrupted(result, interruption) from interruption
+    return result

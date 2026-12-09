@@ -82,6 +82,10 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
             posted, expiry = node.get("datePosted"), node.get("validThrough")
             if not isinstance(posted, str) or not isinstance(expiry, str):
                 continue
+            try:
+                posted_at, expires_at = instant(posted), instant(expiry, end=True)
+            except ValueError:
+                continue
             tags = node.get("skills")
             if isinstance(tags, str):
                 tags = tags.split(",")
@@ -105,8 +109,8 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
             return job.model_copy(
                 update={
                     "location": job.location or [c for c in cities if isinstance(c, str) and c],
-                    "posted_at": instant(posted),
-                    "expires_at": instant(expiry, end=True),
+                    "posted_at": posted_at,
+                    "expires_at": expires_at,
                     "skills": list(
                         dict.fromkeys(s.strip() for s in skills if 0 < len(s.strip()) <= 90)
                     ),

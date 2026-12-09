@@ -71,6 +71,9 @@ async def run(api: httpx.AsyncClient, source: str, slices: int | None) -> str:
             if failure and failure[1] == "http_429":
                 interval = min(30, interval * 2)
                 client.increase_minimum_interval(interval)
+            # During a rolling release, older APIs accept only a failure for this lease.
+            if failure and not state.get("supports_interrupted_slice"):
+                result = None
             receipt = await post(
                 api,
                 path + "/finish",
