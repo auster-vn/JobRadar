@@ -217,3 +217,34 @@ async def test_restarted_collector_uses_the_saved_interval(monkeypatch: pytest.M
     monkeypatch.setattr(worker, "collect_outcome", collect)
     async with httpx.AsyncClient() as api:
         assert await worker.run(api, "topcv", 1) == "slice_limit"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supports_checkpoint", [False, True])
+async def test_collector_sends_partial_receipts_to_compatible_api(
+    monkeypatch: pytest.MonkeyPatch, supports_checkpoint: bool
+) -> None:
+    import httpx
+
+    from scripts import run_python_collector as worker
+
+    progress = {"cursor": {"pending": [{"platform_job_id": "43"}], "page": 1}}
+    failure = ("retry", "http_429", 1200)
+
+    async def collect(*args, **kwargs):
+        return progress, failure
+
+    async def post(api, path, body=None):
+        if path.endswith("/finish"):
+            assert body["failure"] == failure
+            assert body["result"] == (progress if supports_checkpoint else None)
+            return {"status": "committed"}
+        state = {"claim": {"attempt": "fixture", "cursor_state": {"page": 1}}}
+        if supports_checkpoint:
+            state["supports_interrupted_slice"] = True
+        return state
+
+    monkeypatch.setattr(worker, "post", post)
+    monkeypatch.setattr(worker, "collect_outcome", collect)
+    async with httpx.AsyncClient() as api:
+        assert await worker.run(api, "topcv", 1) == "slice_limit"

@@ -1,10 +1,11 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import asyncpg
 import pytest
 
 from api.core.config import get_settings
-from scripts.crawl_worker import encoded
+from scripts.crawl_worker import result_sql
 
 HOSTED = Path(__file__).resolve().parents[2] / "scripts" / "hosted"
 
@@ -103,12 +104,49 @@ async def test_crawl_window_and_scoped_claims() -> None:
                 "SELECT attempt FROM jobradar_private.crawl_scans WHERE source='topcv' "
                 "AND status='running'"
             )
-            failure = encoded({"status": "retry", "reason": "http_429", "delay": 900})
-            await db.execute(
-                (HOSTED / "fail_slice.sql")
-                .read_text()
-                .replace("CLAIM_UUID", str(attempt))
-                .replace("ENCODED_RESULT", failure)
+            started = datetime.now(UTC)
+            row = {
+                "platform_job_id": "checkpoint-fixture",
+                "title": "Python Developer",
+                "company_key": "checkpoint-fixture",
+                "company_name": "Checkpoint fixture",
+                "source_url": "https://www.topcv.vn/viec-lam/python/42.html",
+                "location": ["Ha Noi"],
+                "skills": ["Python"],
+                "salary_negotiable": False,
+                "posted_at": (started - timedelta(days=1)).isoformat(),
+                "expires_at": (started + timedelta(days=7)).isoformat(),
+            }
+            progress = {
+                "cursor": {"page": 1, "pending": [{"platform_job_id": "43"}]},
+                "pages_read": 0,
+                "done": False,
+                "rows": [row],
+                "counts": {"examined": 2, "unverified": 0, "unavailable": 0, "ineligible": 0},
+            }
+            statement = (
+                result_sql(
+                    {"attempt": attempt, "source": "topcv", "started_at": started},
+                    progress,
+                    ("retry", "http_429", 900),
+                )
+                .removeprefix("BEGIN;")
+                .removesuffix("COMMIT;")
+            )
+            await db.execute(statement)
+            with pytest.raises(asyncpg.RaiseError, match="stale crawl lease"):
+                async with db.transaction():
+                    await db.execute(statement)
+            assert await db.fetchval(
+                "SELECT status='partial' AND errors=1 AND jobs_new=1 "
+                "FROM public.scrape_batches WHERE id=$1",
+                attempt,
+            )
+            assert await db.fetchval(
+                "SELECT status='retry' AND examined=2 AND observations=1 AND jobs_new=1 "
+                "AND pages_read=0 AND cursor_state#>>'{pending,0,platform_job_id}'='43' "
+                "FROM jobradar_private.crawl_scans WHERE source='topcv' AND day="
+                "(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
             )
             assert not await db.fetchval(claim)
             assert await db.fetchval(

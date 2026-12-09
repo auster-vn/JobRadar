@@ -18,7 +18,7 @@ from sqlalchemy import text
 from api.core.config import get_settings
 from api.core.database import engine
 from scrapers.common.http_client import EthicalHttpClient, RobotsDeniedError
-from scripts.crawl_pages import DETAILS_PER_SLICE, ListingChanged, collect_slice
+from scripts.crawl_pages import DETAILS_PER_SLICE, DetailInterrupted, ListingChanged, collect_slice
 
 BOARDS = ("itviec", "topcv", "vietnamworks")
 PYTHON_BOARDS = ("itviec", "topcv")
@@ -69,24 +69,14 @@ def result_sql(
         (SELECT FROM {table} WHERE attempt='{attempt}' AND status='running' AND source='{board}'
         FOR UPDATE)
         THEN RAISE EXCEPTION 'stale crawl lease'; END IF; END $guard$;"""
-    if failure:
-        status, reason, delay = failure
-        # All source-derived values are passed as data, including errors.
-        meta = encoded({"status": status, "reason": reason, "delay": delay})
-        body = (
-            (HOSTED / "fail_slice.sql")
-            .read_text()
-            .replace("CLAIM_UUID", attempt)
-            .replace("ENCODED_RESULT", meta)
-        )
-    else:
-        assert result is not None
+    body = ""
+    if result is not None:
         started = str(claim["started_at"])
         batch = {
             "id": attempt,
             "source": board,
             "started": started,
-            "errors": 0,
+            "errors": int(failure is not None),
             "normalizer": "it-crawl-v2",
             "counts": result["counts"],
             "rows": result["rows"],
@@ -104,11 +94,30 @@ def result_sql(
         )
         meta = encoded({k: v for k, v in result.items() if k != "rows"})
         body += (
-            (HOSTED / "finish_slice.sql")
+            (HOSTED / "checkpoint_slice.sql")
             .read_text()
             .replace("CLAIM_UUID", attempt)
             .replace("ENCODED_RESULT", meta)
         )
+    if failure:
+        status, reason, delay = failure
+        # All source-derived values are passed as data, including errors.
+        meta = encoded({"status": status, "reason": reason, "delay": delay})
+        body += (
+            (HOSTED / "fail_slice.sql")
+            .read_text()
+            .replace("CLAIM_UUID", attempt)
+            .replace("ENCODED_RESULT", meta)
+        )
+    elif result is not None:
+        body += (
+            (HOSTED / "finish_slice.sql")
+            .read_text()
+            .replace("CLAIM_UUID", attempt)
+            .replace("PAGE_DONE", "true" if result["done"] else "false")
+        )
+    else:
+        raise ValueError("Missing crawl outcome")
     return "BEGIN;\n" + guard + "\n" + body + "\nCOMMIT;"
 
 
@@ -120,10 +129,15 @@ async def collect_outcome(
     timeout_seconds: int = 100,
 ) -> tuple[dict[str, Any] | None, tuple[str, str, int] | None]:
     try:
-        async with asyncio.timeout(timeout_seconds):
-            result = await collect_slice(
-                claim["source"], claim["cursor_state"], client, detail_limit=detail_limit
-            )
+        result = await collect_slice(
+            claim["source"],
+            claim["cursor_state"],
+            client,
+            detail_limit=detail_limit,
+            deadline=asyncio.get_running_loop().time() + timeout_seconds,
+        )
+    except DetailInterrupted as exc:
+        return exc.checkpoint, error_state(exc.error)
     except Exception as exc:
         return None, error_state(exc)
     return result, None

@@ -144,6 +144,7 @@ Các lần kiểm tra này chỉ nhận lượt đã tồn tại và đã quá c
 Lượt chính vẫn bắt đầu mỗi ngày lúc 07:05 qua cron-job.org. Tác vụ 07:15 có thể khởi tạo cùng lượt nếu cần. Khóa ngày và nguồn ngăn tạo lượt trùng.
 Bộ thu nghỉ tối thiểu 10 giây giữa các yêu cầu TopCV và 5 giây với ITviec. Khi nguồn trả HTTP 429,
 worker lưu cả mốc thử lại và khoảng nghỉ mới vào lượt quét. Khởi động lại worker vẫn giữ khoảng nghỉ đã học và giảm số chi tiết mỗi đợt để kịp lưu tiến độ.
+Nếu nguồn ngắt giữa trang, worker lưu các tin đã xác minh và vị trí tin đang đọc trong cùng giao dịch với trạng thái lỗi. Trang chỉ được tính xong sau khi xử lý hết phần còn lại. Với HTTP 429, lần thử kế tiếp chờ đến `retry_at`. Với HTTP 403, nguồn chuyển sang `blocked`.
 Trường `runner` trong API cho biết bộ thu phụ trách. `last_render_error` lưu kết quả thử từ Render
 trước khi triển khai phân công này. Lỗi của lượt hiện tại nằm ở `last_error`. Qua nửa đêm, bộ thu tiếp tục lượt cũ trước khi nhận lượt mới của cùng nguồn và giữ thời gian chờ do nguồn yêu cầu.
 Nếu một tiến trình bị ngắt, bộ thu cùng nguồn có thể nhận phần việc còn lại sau khi lease hết bốn phút.
