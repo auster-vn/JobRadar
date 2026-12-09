@@ -1,3 +1,4 @@
+import {jobQuery, type JobFilters} from "./job-search";
 import {headers} from "next/headers";
 import type {JobPage, MarketOverview, SalaryBand, SkillDemand} from "./types";
 
@@ -26,8 +27,10 @@ async function request<T>(path: string): Promise<T | null> {
   }
 }
 
-export function getJobs(limit = 8) {
-  return request<JobPage>(`/api/jobs?limit=${limit}`);
+export function getJobs(limit = 8, filters?: JobFilters) {
+  const params = filters ? jobQuery(filters) : new URLSearchParams();
+  params.set("limit", String(limit));
+  return request<JobPage>(`/api/jobs?${params}`);
 }
 
 export function getMarketOverview() {

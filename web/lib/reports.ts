@@ -10,6 +10,7 @@ export type Report = {
   dataset_version: string; published_at: string; day: string; schema_version: number;
   overview: MarketOverview; segments: Segment[]; skills: SkillDemand[];
   coverage: {source: string; status: string | null; batch_id: string | null;
+    scan_day?: string | null; pages_read?: number | null;
     completed_at: string | null; last_success: string | null; open_jobs: number;
     missing_salary: number; missing_level: number; missing_location: number}[];
 };
