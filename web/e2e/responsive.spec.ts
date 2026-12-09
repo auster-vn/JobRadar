@@ -28,7 +28,7 @@ test("mobile navigation opens the personal pages and restores focus on Escape", 
   await page.goto("/");
   const navigation = page.getByRole("navigation", {name: "Điều hướng di động"});
   const more = navigation.getByRole("button", {name: "Thêm"});
-  const menu = page.getByRole("dialog", {name: "Cá nhân"});
+  const menu = page.getByRole("dialog", {name: "Thêm"});
 
   await more.click();
   await expect(menu).toBeVisible();
@@ -36,7 +36,7 @@ test("mobile navigation opens the personal pages and restores focus on Escape", 
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
 
-  for (const [label, path] of [["Hồ sơ", "/profile"], ["Thông báo", "/alerts"]]) {
+  for (const [label, path] of [["Báo cáo tuyển dụng", "/reports"], ["Hồ sơ", "/profile"], ["Thông báo", "/alerts"]]) {
     await more.click();
     await menu.getByRole("link", {name: label}).click();
     await expect(page).toHaveURL(new RegExp(path + "$"));

@@ -52,15 +52,15 @@ export function JobsExplorer({initial}: {initial: JobPage | null}) {
 
   return (
     <>
-      <form className="filter-bar" onSubmit={search}>
+      <form className="filter-bar jobs-filters" onSubmit={search}>
         <label className="search-input"><Search size={18} /><input aria-label="Từ khóa" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Vai trò, công ty hoặc kỹ năng" /></label>
         <label><span>Cấp độ</span><select value={level} onChange={(event) => setLevel(event.target.value)}><option value="">Tất cả</option><option value="junior">Junior</option><option value="mid">Middle</option><option value="senior">Senior</option><option value="lead">Lead</option></select></label>
-        <label><span>Khu vực</span><select value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Toàn quốc</option><option>Ho Chi Minh</option><option>Ha Noi</option><option>Da Nang</option><option>Remote</option></select></label>
+        <label><span>Khu vực</span><select value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Toàn quốc</option><option value="Ho Chi Minh">TP.HCM</option><option value="Ha Noi">Hà Nội</option><option value="Da Nang">Đà Nẵng</option><option value="Remote">Từ xa</option></select></label>
         <button className="primary-button" type="submit" disabled={loading}>{loading ? <LoaderCircle className="spin" size={17} /> : <Filter size={17} />}Lọc kết quả</button>
       </form>
       {error ? <div className="inline-error" role="alert">{error}</div> : null}
       {page ? <>
-        <div className="results-heading"><strong>{page.pagination.total_count} việc làm phù hợp</strong><span>Mới nhất trước</span></div>
+        <div className="results-heading"><strong>{page.pagination.total_count != null ? `${page.pagination.total_count.toLocaleString("vi-VN")} việc làm phù hợp` : "Việc làm phù hợp"}</strong><span>Mới nhất trước</span></div>
         <section className="panel jobs-panel"><div className="job-list">{page.data.length ? page.data.map(job => <JobRow job={job} key={job.id} />)
           : <div className="empty-state"><Search size={28} /><strong>Không tìm thấy kết quả</strong><span>Thử thay đổi từ khóa hoặc bộ lọc.</span></div>}</div></section>
         {page.pagination.next_cursor && <button type="button" className="secondary-button load-more" disabled={loading} onClick={loadMore}>Xem thêm việc làm</button>}
