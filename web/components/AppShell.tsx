@@ -2,11 +2,13 @@
 
 import {
   Bell, BriefcaseBusiness, ChartNoAxesCombined, ChevronRight, CircleUserRound,
-  Globe2, LayoutDashboard, Menu, Moon, Radar, Search, Sun, WalletCards, X,
+  Globe2, LayoutDashboard, Menu, Moon, Radar, Sun, WalletCards, X,
 } from "lucide-react";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
-import {useRef, type ReactNode} from "react";
+import {Suspense, useRef, type ReactNode} from "react";
+
+import {CurrentHeaderSearch, HeaderSearch} from "./JobSearchForm";
 
 const explore = [
   {href: "/", label: "Tổng quan", icon: LayoutDashboard},
@@ -69,7 +71,7 @@ export function AppShell({children}: {children: ReactNode}) {
         <header className="topbar">
           <div className="mobile-brand"><Brand /></div>
           <div className="topbar-title"><span>JobRadar</span><ChevronRight size={14} />{current?.label}</div>
-          <Link href="/jobs" className="global-search" aria-label="Tìm kiếm việc làm"><Search size={16} /><span>Tìm vai trò, kỹ năng, công ty</span></Link>
+          <Suspense fallback={<HeaderSearch />}><CurrentHeaderSearch /></Suspense>
           <button className="icon-button theme-button" type="button" onClick={toggleTheme}>
             <span className="when-light"><Moon size={18} /><span className="sr-only">Chuyển sang giao diện tối</span></span>
             <span className="when-dark"><Sun size={18} /><span className="sr-only">Chuyển sang giao diện sáng</span></span>

@@ -1,3 +1,4 @@
+import {SourceCoverage} from "@/components/SourceCoverage";
 import {PilotActions} from "@/components/PilotActions";
 import Link from "next/link";
 import {notFound} from "next/navigation";
@@ -40,10 +41,6 @@ export default async function ReportsPage({searchParams}: {searchParams: Promise
     <section className="panel"><div className="panel-heading"><div><h2>Kỹ năng trong phân khúc</h2><p>{segment.open_jobs_90d} tin còn mở được đăng trong 90 ngày trước kỳ báo cáo.</p></div></div>
       {segment.skills.length ? <ul className="band-list">{segment.skills.map(s=><li key={s.skill}><strong>{s.skill}</strong><span>{s.job_count} tin</span></li>)}</ul> : <p>Chưa ghi nhận kỹ năng trong kỳ này.</p>}
     </section>
-    <section className="panel"><div className="panel-heading"><div><h2>Độ phủ từng nguồn</h2><p>Tỷ lệ thiếu tính trên toàn bộ tin còn mở của từng nguồn. Các nguồn có phạm vi thu thập khác nhau.</p></div></div>
-      <ul className="band-list">{report.coverage.map(s=><li key={s.source}><div><strong>{s.source} · {s.open_jobs} tin</strong>
-        <small>Lần thành công gần nhất: {vnTime(s.last_success)} · {s.last_success && Date.parse(filters.version ? report.published_at : new Date().toISOString()) - Date.parse(s.last_success) > 30*3600000 ? "Nguồn trễ hơn 30 giờ" : s.status==="completed" ? "Hoàn tất" : "Nguồn chưa hoàn tất"}</small>
-        <small>{[["lương",s.missing_salary],["địa điểm",s.missing_location],["cấp độ",s.missing_level]].map(([label,n])=>`Thiếu ${label}: ${s.open_jobs ? Math.round(Number(n)*100/s.open_jobs)+"%" : "—"}`).join(" · ")}</small></div></li>)}</ul>
-    </section>
+    <SourceCoverage report={report} />
   </div>;
 }
