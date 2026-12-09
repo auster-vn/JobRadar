@@ -1,3 +1,4 @@
+import {cityName} from "@/lib/display";
 import Link from "next/link";
 import {ArrowUpRight, WalletCards} from "lucide-react";
 import type {SalaryBand} from "@/lib/types";
@@ -13,7 +14,7 @@ export function SalaryBands({data}: {data: SalaryBand[] | null}) {
       </div>
       {data?.length ? <ul className="band-list">{data.slice(0, 4).map(row =>
         <li key={JSON.stringify([row.title, row.level, row.location])}>
-          <div><strong>{row.title}</strong><small>{[row.location, row.level, `${row.sample_size} quan sát`].filter(Boolean).join(" · ")}</small></div>
+          <div><strong>{row.title}</strong><small>{[row.location && cityName(row.location), row.level === "mid" ? "Middle" : row.level, `${row.sample_size} quan sát`].filter(Boolean).join(" · ")}</small></div>
           <span>{number.format(row.median / 1_000_000)} tr <small>{row.currency}/tháng</small></span>
         </li>)}</ul> : <p className="workspace-state">{data ? "Chưa đủ quan sát để so sánh." : "Chưa tải được dữ liệu lương."}</p>}
     </section>

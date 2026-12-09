@@ -1,4 +1,5 @@
-import {ArrowUpRight, Building2, Clock3, MapPin} from "lucide-react";
+import {ArrowUpRight, Clock3, MapPin} from "lucide-react";
+import {boardName, cityName} from "@/lib/display";
 import type {Job} from "@/lib/types";
 
 function salary(job: Job) {
@@ -20,14 +21,13 @@ function age(value: string | null) {
 export function JobRow({job}: {job: Job}) {
   const content = (
     <>
-      <div className="company-avatar"><Building2 size={20} /></div>
       <div className="job-main">
         <div className="job-title-line"><strong>{job.title}</strong>{job.platform === "demo" && <span className="demo-label">Demo</span>}</div>
-        <span className="company-name">{job.company.name}</span>
-        <div className="job-meta"><span><MapPin size={14} />{job.location.join(", ") || "Việt Nam"}</span><span><Clock3 size={14} />{age(job.posted_at)}</span></div>
+        <div className="job-byline"><span>{job.company.name}</span>{job.platform !== "demo" && <span className="job-source">Nguồn {boardName(job.platform)}</span>}</div>
+        <div className="job-meta"><span><MapPin size={14} />{job.location.map(cityName).join(", ") || "Việt Nam"}</span><span><Clock3 size={14} />{age(job.posted_at)}</span></div>
       </div>
       <div className="job-skills">{job.skills_required.slice(0, 3).map((skill) => <span key={skill}>{skill}</span>)}</div>
-      <div className="job-salary"><strong>{salary(job)}</strong>{(job.salary_min || job.salary_max) && <span>{job.salary_currency}/tháng</span>}</div>
+      <div className={job.salary_min || job.salary_max ? "job-salary" : "job-salary undisclosed"}><strong>{salary(job)}</strong>{(job.salary_min || job.salary_max) && <span>{job.salary_currency}/tháng</span>}</div>
       {job.source_url && <ArrowUpRight className="row-arrow" size={18} />}
     </>
   );

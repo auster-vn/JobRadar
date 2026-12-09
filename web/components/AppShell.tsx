@@ -14,16 +14,17 @@ const explore = [
   {href: "/market", label: "Thị trường", icon: ChartNoAxesCombined},
   {href: "/salary", label: "Mức lương", icon: WalletCards},
 ];
+const reportsLink = {href: "/reports", label: "Báo cáo tuyển dụng", icon: ChartNoAxesCombined};
 const personal = [
-  {href: "/reports", label: "Báo cáo tuyển dụng", icon: ChartNoAxesCombined},
   {href: "/alerts", label: "Thông báo", icon: Bell},
   {href: "/profile", label: "Hồ sơ", icon: CircleUserRound},
 ];
 const groups = [
-  {label: "Khám phá", items: explore},
+  {label: "Khám phá", items: [...explore, reportsLink]},
   {label: "Cá nhân", items: personal},
 ];
-const navigation = [...explore, ...personal];
+const moreItems = [reportsLink, ...personal];
+const navigation = [...explore, ...moreItems];
 
 function Brand() {
   return (
@@ -79,7 +80,7 @@ export function AppShell({children}: {children: ReactNode}) {
         <main id="main-content" tabIndex={-1} className="main-content">{children}</main>
         <nav className="mobile-nav" aria-label="Điều hướng di động">
           {explore.map(navLink)}
-          <button type="button" className={personal.some(item => item.href === pathname) ? "more-active" : ""}
+          <button type="button" className={moreItems.some(item => item.href === pathname) ? "more-active" : ""}
             onClick={() => menu.current?.showModal()} aria-haspopup="dialog" aria-controls="more-menu">
             <Menu size={18} /><span>Thêm</span>
           </button>
@@ -88,10 +89,10 @@ export function AppShell({children}: {children: ReactNode}) {
       <dialog id="more-menu" className="mobile-sheet" ref={menu} aria-labelledby="more-heading"
         onClick={event => { if (event.target === event.currentTarget) menu.current?.close(); }}>
         <div className="sheet-content">
-          <div className="panel-heading"><h2 id="more-heading">Cá nhân</h2>
+          <div className="panel-heading"><h2 id="more-heading">Thêm</h2>
             <button className="icon-button" aria-label="Đóng menu" onClick={() => menu.current?.close()}><X size={20} /></button>
           </div>
-          <nav aria-label="Điều hướng cá nhân">{personal.map(navLink)}</nav>
+          <nav aria-label="Điều hướng bổ sung">{moreItems.map(navLink)}</nav>
         </div>
       </dialog>
     </div>
