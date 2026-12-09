@@ -125,4 +125,16 @@ async def test_discovery_on_labeled_catalogue() -> None:
             f"ranked {sum(ranked_scores) / len(JUDGMENTS):.3f}, "
             f"recency {sum(baseline_scores) / len(JUDGMENTS):.3f}"
         )
+
+        add("Network Administrator", ["Network Automation (ansible", "Python)", "Python", "...)"])
+        add("Network Operator", ["Python)", "Routing (BGP, OSPF)"])
+        await session.flush()
+        python_skills = await suggestions(session, query="pyt", **scope)
+        assert (python_skills[0].term, python_skills[0].jobs) == ("Python", 3)
+        assert all(item.term != "Python)" for item in python_skills)
+        assert await suggestions(session, query="Network Automation", **scope) == []
+        assert await suggestions(session, query="...", **scope) == []
+        assert (await suggestions(session, query="Routing", **scope))[
+            0
+        ].term == "Routing (BGP, OSPF)"
         await session.rollback()

@@ -37,7 +37,7 @@ def test_enrich_from_json_ld_detail() -> None:
     detail = """
     <script type="application/ld+json">
     {"@type":"JobPosting","description":"<p>Build APIs</p><p>Own production</p>",
-     "skills":"Python, PostgreSQL", "validThrough":"2026-08-14",
+     "skills":["Python", "PostgreSQL", "Automation (Ansible, Python)"], "validThrough":"2026-08-14",
      "experienceRequirements":{"monthsOfExperience":37}}
     </script>
     """
@@ -45,6 +45,6 @@ def test_enrich_from_json_ld_detail() -> None:
     enriched = enrich_from_detail(job, detail)
 
     assert enriched.description == "Build APIs\nOwn production"
-    assert enriched.skills == ["FastAPI", "PostgreSQL", "Python"]
+    assert enriched.skills == ["Automation (Ansible, Python)", "FastAPI", "PostgreSQL", "Python"]
     assert enriched.expires_at == datetime(2026, 8, 14, tzinfo=UTC)
     assert enriched.experience_years_min == 3

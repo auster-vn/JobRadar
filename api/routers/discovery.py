@@ -47,8 +47,16 @@ async def suggestions(
         .where(*open_job_filters(level, location), Job.platform.in_(BOARDS))
         .cte()
     )
+    skills = select(jobs.c.id, func.unnest(jobs.c.skills_required).label("raw")).subquery()
+    # Older batches split strings such as "Automation (Ansible, Python)" at every comma.
+    # Recover standalone trailing labels and omit fragments with unmatched parentheses.
+    raw = func.trim(skills.c.raw)
+    skill = case((func.strpos(raw, "(") == 0, func.rtrim(raw, " )")), else_=raw)
     labels = union_all(
-        select(jobs.c.id, func.unnest(jobs.c.skills_required).label("term"), literal(0).label("k")),
+        select(skills.c.id, skill.label("term"), literal(0).label("k")).where(
+            skill.bool_op("~")("[[:alnum:]]"),
+            func.length(func.replace(skill, "(", "")) == func.length(func.replace(skill, ")", "")),
+        ),
         select(jobs.c.id, jobs.c.title_normalized, literal(1)),
         select(jobs.c.id, jobs.c.title, literal(1)),
         select(jobs.c.id, jobs.c.name, literal(2)),

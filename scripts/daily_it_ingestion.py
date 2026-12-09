@@ -22,6 +22,7 @@ from nlp.salary_parser import parse_salary
 from nlp.title_normalizer import LEVEL_PATTERNS, normalize_title
 from scrapers.common.http_client import EthicalHttpClient
 from scrapers.common.it_scope import is_it_role
+from scrapers.common.skills import parse_posting_skills
 from scrapers.common.validator import RawJobValidator
 from scrapers.itviec.scraper import ITViecScraper
 from scrapers.topcv.scraper import TopCVScraper
@@ -86,12 +87,7 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
                 posted_at, expires_at = instant(posted), instant(expiry, end=True)
             except ValueError:
                 continue
-            tags = node.get("skills")
-            if isinstance(tags, str):
-                tags = tags.split(",")
-            skills = job.skills + (
-                [s for s in tags if isinstance(s, str)] if isinstance(tags, list) else []
-            )
+            skills = job.skills + parse_posting_skills(node.get("skills"))
             employment = {
                 "FULL_TIME": "full_time",
                 "PART_TIME": "part_time",
