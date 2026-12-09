@@ -1,19 +1,20 @@
 import {ArrowRight, BriefcaseBusiness, ChartNoAxesColumnIncreasing} from "lucide-react";
 import Link from "next/link";
 import {getReport, reportBands, reportsConfigured} from "@/lib/reports";
+import {JobRecommendations} from "@/components/JobRecommendations";
 import {JobRow} from "@/components/JobRow";
 import {SalaryBands} from "@/components/SalaryBands";
 import {SalarySpotlight} from "@/components/SalarySpotlight";
 import {SkillChart} from "@/components/SkillChart";
-import {getJobs, getMarketOverview, getSalaryBands, getSkillDemand} from "@/lib/api";
+import {getJobs, getRecommendations, getMarketOverview, getSalaryBands, getSkillDemand} from "@/lib/api";
 
 const number = new Intl.NumberFormat("vi-VN", {maximumFractionDigits: 1});
 const vietnamTime = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
 });
 export default async function DashboardPage() {
-  const [jobs, report, fallbackOverview, fallbackSkills, fallbackBands] = await Promise.all([
-    getJobs(6), reportsConfigured ? getReport().catch(() => null) : null,
+  const [jobs, recommendations, report, fallbackOverview, fallbackSkills, fallbackBands] = await Promise.all([
+    getJobs(6), getRecommendations(), reportsConfigured ? getReport().catch(() => null) : null,
     reportsConfigured ? null : getMarketOverview(), reportsConfigured ? null : getSkillDemand(6),
     reportsConfigured ? null : getSalaryBands(),
   ]);
@@ -59,6 +60,7 @@ export default async function DashboardPage() {
               {vietnamTime.format(new Date(overview.last_successful_scrape_at))}</time> (giờ Việt Nam).</>
             : "Chưa ghi nhận lượt thu thập thành công."}</>}</p>}
       </section>
+      <JobRecommendations initial={recommendations} />
       <div className="dashboard-grid">
         <article className="panel">
           <div className="panel-heading">

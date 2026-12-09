@@ -1,3 +1,4 @@
+import type {Recommendation} from "./discovery";
 import {jobQuery, type JobFilters} from "./job-search";
 import {headers} from "next/headers";
 import type {JobPage, MarketOverview, SalaryBand, SkillDemand} from "./types";
@@ -43,4 +44,8 @@ export function getSkillDemand(limit = 10) {
 
 export function getSalaryBands() {
   return request<SalaryBand[]>("/api/salary/bands");
+}
+
+export function getRecommendations() {
+  return request<Recommendation[]>("/api/discovery/jobs");
 }

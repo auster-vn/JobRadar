@@ -12,7 +12,7 @@ from api.core.database import get_session
 from api.core.pagination import decode_cursor, encode_cursor
 from api.models import Company, Job, JobEmbedding
 from api.schemas.jobs import JobDetail, JobPage, JobSummary, Pagination
-from nlp.location_normalizer import normalize_location
+from api.services.job_discovery import fold_column, fold_query, open_job_filters
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -33,28 +33,19 @@ async def list_jobs(
     limit: Annotated[int, Query(ge=1)] = 20,
 ) -> JobPage:
     limit = min(limit, get_settings().max_jobs_per_page)
-    filters: list[ColumnElement[bool]] = [
-        Job.is_active.is_(True),
-        Job.platform != "demo",
-        or_(Job.expires_at.is_(None), Job.expires_at > func.now()),
-        or_(Job.posted_at.is_(None), Job.posted_at <= func.now()),
-    ]
+    filters = open_job_filters(level, location)
     if query:
-        needle = f"%{query.strip()}%"
+        needle = fold_query(query)
         filters.append(
             or_(
-                Job.title.ilike(needle),
-                Job.description_cleaned.ilike(needle),
-                Job.company.has(Company.name.ilike(needle)),
-                func.array_to_string(Job.skills_required, ", ").ilike(needle),
+                func.strpos(fold_column(Job.title), needle) > 0,
+                func.strpos(fold_column(Job.title_normalized), needle) > 0,
+                Job.description_cleaned.icontains(query.strip(), autoescape=True),
+                Job.company.has(func.strpos(fold_column(Company.name), needle) > 0),
+                func.strpos(fold_column(func.array_to_string(Job.skills_required, ", ")), needle)
+                > 0,
             )
         )
-    if level:
-        filters.append(Job.job_level == level)
-    if location:
-        market = normalize_location(location)
-        places = [location, market] if market and market != location else [location]
-        filters.append(Job.location.overlap(places))
     if skill:
         filters.append(Job.skills_required.contains([skill]))
     if platform:
