@@ -1,10 +1,21 @@
 import json
 from datetime import UTC, datetime
 
+from scrapers.common.skills import parse_posting_skills
 from scrapers.common.validator import RawJobValidator
 from scripts.daily_it_ingestion import record, verified_detail
 
 NOW = datetime(2026, 1, 2, tzinfo=UTC)
+
+
+def test_only_balanced_groups_protect_commas_in_skill_strings() -> None:
+    assert parse_posting_skills("Unclosed (, Routing (IP (v4, v6), BGP), C++, C#, .NET") == [
+        "Unclosed (",
+        "Routing (IP (v4, v6), BGP)",
+        "C++",
+        "C#",
+        ".NET",
+    ]
 
 
 def posting() -> RawJobValidator:
@@ -31,7 +42,7 @@ def test_accept_verified_dates_and_ignore_tracking_parameters() -> None:
                 "hiringOrganization": {"name": job.company_name},
                 "datePosted": "2026-01-01",
                 "validThrough": "2026-01-02",
-                "skills": "Java, SQL, Java",
+                "skills": "Java, Network Automation (Ansible, Python), SQL, Java",
             }
         )
         + "</script>"
@@ -40,7 +51,8 @@ def test_accept_verified_dates_and_ignore_tracking_parameters() -> None:
     assert detail is not None
     row = record(detail, NOW)
     assert row is not None
-    assert row["location"] == ["Ha Noi"] and row["skills"] == ["Java", "SQL"]
+    assert row["location"] == ["Ha Noi"]
+    assert row["skills"] == ["Java", "Network Automation (Ansible, Python)", "SQL"]
     assert row["salary_max"] == 35_000_000
     assert row["source_url"] == "https://www.topcv.vn/viec-lam/dev/123.html"
     assert verified_detail(job, html.replace("2026-01-02", "unknown")) is None
