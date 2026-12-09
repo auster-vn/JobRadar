@@ -115,6 +115,8 @@ async def metrics_response() -> Response:
         )
         if enabled
     }
+    if settings.enable_published_reports:
+        enabled_platforms.update(("itviec", "topcv", "vietnamworks"))
     async with session_factory() as session:
         JOBS.set(await session.scalar(select(func.count()).select_from(Job)) or 0)
         ACTIVE_ALERTS.set(

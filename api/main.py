@@ -9,7 +9,18 @@ from api.core.database import database_is_ready, engine
 from api.core.metrics import metrics_middleware, metrics_response
 from api.core.rate_limit import rate_limit_middleware
 from api.core.security import security_headers_middleware
-from api.routers import admin, alerts, analytics, auth, jobs, profile, salary
+from api.routers import (
+    admin,
+    alerts,
+    analytics,
+    auth,
+    crawl,
+    discovery,
+    jobs,
+    pilot,
+    profile,
+    salary,
+)
 
 settings = get_settings()
 
@@ -36,7 +47,10 @@ app.add_middleware(
 app.middleware("http")(security_headers_middleware)
 app.middleware("http")(metrics_middleware)
 app.middleware("http")(rate_limit_middleware)
+app.include_router(crawl.router)
 app.include_router(jobs.router)
+app.include_router(discovery.router)
+app.include_router(pilot.router)
 app.include_router(salary.router)
 app.include_router(analytics.router)
 app.include_router(auth.router)

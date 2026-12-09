@@ -4,7 +4,6 @@ from decimal import Decimal
 
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
-    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -20,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -88,15 +87,15 @@ class Job(Base, TimestampMixin):
     title_normalized: Mapped[str | None] = mapped_column(String(300), index=True)
     job_level: Mapped[str | None] = mapped_column(String(32))
     job_type: Mapped[str | None] = mapped_column(String(32))
-    location: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    location: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     salary_min: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
     salary_max: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
     salary_negotiable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     salary_currency: Mapped[str] = mapped_column(String(3), default="VND", server_default="VND")
     description_raw: Mapped[str | None] = mapped_column(Text)
     description_cleaned: Mapped[str | None] = mapped_column(Text)
-    skills_required: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
-    skills_nice_to_have: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    skills_required: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    skills_nice_to_have: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     experience_years_min: Mapped[int | None] = mapped_column(Integer)
     experience_years_max: Mapped[int | None] = mapped_column(Integer)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -134,7 +133,7 @@ class SalaryObservation(Base):
     location: Mapped[str | None] = mapped_column(String(160))
     experience_years_min: Mapped[int | None] = mapped_column(Integer)
     experience_years_max: Mapped[int | None] = mapped_column(Integer)
-    skills: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     salary_min: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
     salary_max: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
     category: Mapped[str | None] = mapped_column(String(200))
@@ -160,11 +159,11 @@ class UserProfile(Base):
     )
     current_title: Mapped[str | None] = mapped_column(String(300))
     experience_years: Mapped[int | None] = mapped_column(Integer)
-    skills: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     current_salary: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
     target_salary: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
-    preferred_locations: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
-    preferred_job_types: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    preferred_locations: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    preferred_job_types: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     cv_text_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     cv_embedding: Mapped[list[float] | None] = mapped_column(VECTOR(384))
     updated_at: Mapped[datetime] = mapped_column(
@@ -182,10 +181,10 @@ class JobAlert(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(120), default="Job alert")
-    required_skills: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    required_skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     min_salary: Mapped[Decimal | None] = mapped_column(Numeric(15, 2))
-    job_levels: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
-    locations: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    job_levels: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    locations: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     skill_match_min_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=60)
     channel: Mapped[str] = mapped_column(String(20), default="email")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")

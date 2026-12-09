@@ -1,32 +1,44 @@
 "use client";
 
-import {Filter, LoaderCircle, Search, SlidersHorizontal} from "lucide-react";
-import {FormEvent, useState} from "react";
+import {Filter, Search} from "lucide-react";
+import {useState} from "react";
 
+import {SearchSuggestions} from "./SearchSuggestions";
+import {JobSearchForm} from "./JobSearchForm";
+import {jobQuery, type JobFilters} from "@/lib/job-search";
+import {cityName} from "@/lib/display";
 import {JobRow} from "./JobRow";
-import {publicApiBase} from "@/lib/api";
+import {publicApiBase} from "@/lib/client-api";
 import type {JobPage} from "@/lib/types";
 
-export function JobsExplorer({initial}: {initial: JobPage}) {
+const levels: Record<string, string> = {junior: "Junior", mid: "Middle", senior: "Senior", lead: "Lead"};
+const locations = ["Ho Chi Minh", "Ha Noi", "Da Nang", "Remote"];
+
+export function JobsExplorer({initial, filters}: {initial: JobPage | null; filters: JobFilters}) {
+  const [level, setLevel] = useState(filters.level);
+  const [location, setLocation] = useState(filters.location);
   const [page, setPage] = useState(initial);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [level, setLevel] = useState("");
-  const [location, setLocation] = useState("");
-
-  async function search(event: FormEvent) {
-    event.preventDefault();
+  async function load(cursor?: string | null) {
+    if (loading) return;
+    const params = jobQuery(filters);
+    params.set("limit", "20");
+    if (cursor) {
+      params.set("cursor", cursor);
+      params.set("include_total", "false");
+    }
     setLoading(true);
     setError("");
-    const params = new URLSearchParams({limit: "20"});
-    if (query) params.set("query", query);
-    if (level) params.set("level", level);
-    if (location) params.set("location", location);
     try {
       const response = await fetch(`${publicApiBase}/api/jobs?${params}`);
       if (!response.ok) throw new Error(`Search failed with status ${response.status}`);
-      setPage(await response.json());
+      const next: JobPage = await response.json();
+      setPage(previous => cursor && previous ? {
+        ...next,
+        pagination: {...next.pagination, total_count: next.pagination.total_count ?? previous.pagination.total_count},
+        data: [...previous.data, ...next.data],
+      } : next);
     } catch {
       setError("Không thể tải việc làm. Vui lòng thử lại.");
     } finally {
@@ -36,16 +48,29 @@ export function JobsExplorer({initial}: {initial: JobPage}) {
 
   return (
     <>
-      <form className="filter-bar" onSubmit={search}>
-        <label className="search-input"><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Vai trò, công ty hoặc kỹ năng" /></label>
-        <label><span>Cấp độ</span><select value={level} onChange={(event) => setLevel(event.target.value)}><option value="">Tất cả</option><option value="junior">Junior</option><option value="mid">Middle</option><option value="senior">Senior</option><option value="lead">Lead</option></select></label>
-        <label><span>Khu vực</span><select value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Toàn quốc</option><option>Ho Chi Minh</option><option>Ha Noi</option><option>Da Nang</option><option>Remote</option></select></label>
-        <button className="primary-button" type="submit" disabled={loading}>{loading ? <LoaderCircle className="spin" size={17} /> : <Filter size={17} />}Lọc kết quả</button>
-        <button className="icon-button desktop-filter" type="button" aria-label="Bộ lọc nâng cao" title="Bộ lọc nâng cao"><SlidersHorizontal size={18} /></button>
-      </form>
+      <JobSearchForm className="filter-bar jobs-filters" label="Bộ lọc việc làm">
+        <div className="search-input"><Search size={18} aria-hidden />
+          <SearchSuggestions filters={{...filters, level, location}} label="Từ khóa" placeholder="Vai trò, công ty hoặc kỹ năng" />
+        </div>
+        <label><span>Cấp độ</span><select name="level" value={level} onChange={e => setLevel(e.target.value)}>
+          <option value="">Tất cả</option>
+          {filters.level && !Object.hasOwn(levels, filters.level) && <option>{filters.level}</option>}
+          {Object.entries(levels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        <label><span>Khu vực</span><select name="location" value={location} onChange={e => setLocation(e.target.value)}>
+          <option value="">Toàn quốc</option>
+          {filters.location && !locations.includes(filters.location) && <option>{filters.location}</option>}
+          {locations.map(value => <option key={value} value={value}>{cityName(value)}</option>)}
+        </select></label>
+        <button className="primary-button" type="submit"><Filter size={17} aria-hidden />Lọc kết quả</button>
+      </JobSearchForm>
       {error ? <div className="inline-error" role="alert">{error}</div> : null}
-      <div className="results-heading"><strong>{page.pagination.total_count} việc làm phù hợp</strong><select aria-label="Sắp xếp"><option>Mới nhất</option><option>Lương cao nhất</option></select></div>
-      <section className="panel jobs-panel"><div className="job-list">{page.data.length ? page.data.map((job) => <JobRow job={job} key={job.id} />) : <div className="empty-state"><Search size={28} /><strong>Không tìm thấy kết quả</strong><span>Thử thay đổi từ khóa hoặc bộ lọc.</span></div>}</div></section>
+      {page ? <>
+        <div className="results-heading"><strong>{page.pagination.total_count != null ? `${page.pagination.total_count.toLocaleString("vi-VN")} việc làm phù hợp` : "Việc làm phù hợp"}</strong><span>Mới nhất trước</span></div>
+        <section className="panel jobs-panel"><div className="job-list">{page.data.length ? page.data.map(job => <JobRow job={job} key={job.id} />)
+          : <div className="empty-state"><Search size={28} /><strong>Không tìm thấy kết quả</strong><span>Thử thay đổi từ khóa hoặc bộ lọc.</span></div>}</div></section>
+        {page.pagination.next_cursor && <button type="button" className="secondary-button load-more" disabled={loading} onClick={() => load(page.pagination.next_cursor)}>Xem thêm việc làm</button>}
+      </> : <div className="panel workspace-state">Chưa tải được danh sách việc làm.<button type="button" className="secondary-button" disabled={loading} onClick={() => load()}>Thử lại</button></div>}
     </>
   );
 }

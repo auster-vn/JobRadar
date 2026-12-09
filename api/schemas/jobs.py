@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CompanySummary(BaseModel):
@@ -33,6 +33,11 @@ class JobSummary(BaseModel):
     skills_required: list[str]
     posted_at: datetime | None
 
+    @field_validator("location", "skills_required", mode="before")
+    @classmethod
+    def empty_if_missing(cls, value: object) -> object:
+        return [] if value is None else value
+
 
 class JobDetail(JobSummary):
     description: str | None = Field(validation_alias="description_cleaned")
@@ -40,12 +45,17 @@ class JobDetail(JobSummary):
     experience_years_min: int | None
     experience_years_max: int | None
 
+    @field_validator("skills_nice_to_have", mode="before")
+    @classmethod
+    def empty_optional_skills(cls, value: object) -> object:
+        return [] if value is None else value
+
 
 class Pagination(BaseModel):
     limit: int
     next_cursor: str | None
     has_more: bool
-    total_count: int
+    total_count: int | None
 
 
 class JobPage(BaseModel):
