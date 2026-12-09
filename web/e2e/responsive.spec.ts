@@ -43,3 +43,18 @@ test("mobile navigation opens the personal pages and restores focus on Escape", 
     await expect(menu).toBeHidden();
   }
 });
+
+test("mobile suggestions fit the screen and support tapping a term", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 780});
+  await page.goto("/");
+  const field = page.getByRole("combobox", {name: "Từ khóa tìm việc toàn trang"});
+  await field.fill("pyth");
+  const first = page.getByRole("option").first();
+  await expect(first).toContainText("Python");
+  const box = await first.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  await first.tap();
+  await expect(page).toHaveURL(/query=Python$/);
+});

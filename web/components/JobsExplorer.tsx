@@ -3,6 +3,7 @@
 import {Filter, Search} from "lucide-react";
 import {useState} from "react";
 
+import {SearchSuggestions} from "./SearchSuggestions";
 import {JobSearchForm} from "./JobSearchForm";
 import {jobQuery, type JobFilters} from "@/lib/job-search";
 import {cityName} from "@/lib/display";
@@ -14,6 +15,8 @@ const levels: Record<string, string> = {junior: "Junior", mid: "Middle", senior:
 const locations = ["Ho Chi Minh", "Ha Noi", "Da Nang", "Remote"];
 
 export function JobsExplorer({initial, filters}: {initial: JobPage | null; filters: JobFilters}) {
+  const [level, setLevel] = useState(filters.level);
+  const [location, setLocation] = useState(filters.location);
   const [page, setPage] = useState(initial);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -46,13 +49,15 @@ export function JobsExplorer({initial, filters}: {initial: JobPage | null; filte
   return (
     <>
       <JobSearchForm className="filter-bar jobs-filters" label="Bộ lọc việc làm">
-        <label className="search-input"><Search size={18} aria-hidden /><input type="search" name="query" aria-label="Từ khóa" defaultValue={filters.query} maxLength={200} placeholder="Vai trò, công ty hoặc kỹ năng" /></label>
-        <label><span>Cấp độ</span><select name="level" defaultValue={filters.level}>
+        <div className="search-input"><Search size={18} aria-hidden />
+          <SearchSuggestions filters={{...filters, level, location}} label="Từ khóa" placeholder="Vai trò, công ty hoặc kỹ năng" />
+        </div>
+        <label><span>Cấp độ</span><select name="level" value={level} onChange={e => setLevel(e.target.value)}>
           <option value="">Tất cả</option>
           {filters.level && !Object.hasOwn(levels, filters.level) && <option>{filters.level}</option>}
           {Object.entries(levels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label><span>Khu vực</span><select name="location" defaultValue={filters.location}>
+        <label><span>Khu vực</span><select name="location" value={location} onChange={e => setLocation(e.target.value)}>
           <option value="">Toàn quốc</option>
           {filters.location && !locations.includes(filters.location) && <option>{filters.location}</option>}
           {locations.map(value => <option key={value} value={value}>{cityName(value)}</option>)}

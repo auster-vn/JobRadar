@@ -5,6 +5,9 @@ import {Search} from "lucide-react";
 import {useTransition, type ReactNode} from "react";
 import {jobFilters, jobQuery} from "@/lib/job-search";
 
+import {rememberSearch} from "@/lib/discovery";
+import {SearchSuggestions} from "./SearchSuggestions";
+
 export function JobSearchForm({className, label, children}: {
   className: string; label: string; children: ReactNode;
 }) {
@@ -18,6 +21,7 @@ export function JobSearchForm({className, label, children}: {
         query: String(form.get("query") ?? ""), level: String(form.get("level") ?? ""),
         location: String(form.get("location") ?? ""),
       });
+      rememberSearch(filters);
       const query = jobQuery(filters).toString();
       startTransition(() => router.push(query ? `/jobs?${query}` : "/jobs"));
     }}>{children}</form>;
@@ -27,8 +31,8 @@ export function HeaderSearch({query = "", level = "", location = ""}: {
   query?: string; level?: string; location?: string;
 }) {
   return <JobSearchForm className="global-search" label="Tìm việc toàn trang">
-    <input type="search" name="query" aria-label="Từ khóa tìm việc toàn trang" defaultValue={query}
-      maxLength={200} placeholder="Vai trò, kỹ năng, công ty" />
+    <SearchSuggestions filters={{query, level, location}} label="Từ khóa tìm việc toàn trang"
+      placeholder="Vai trò, kỹ năng, công ty" />
     {level && <input type="hidden" name="level" value={level} />}
     {location && <input type="hidden" name="location" value={location} />}
     <button type="submit" aria-label="Tìm việc làm"><Search size={17} aria-hidden /></button>

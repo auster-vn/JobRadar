@@ -2,7 +2,7 @@ import {expect, test} from "playwright/test";
 
 test("job search links preserve filters through editing, reload and Back", async ({page}) => {
   await page.goto("/");
-  const globalQuery = page.getByRole("searchbox", {name: "Từ khóa tìm việc toàn trang"});
+  const globalQuery = page.getByRole("combobox", {name: "Từ khóa tìm việc toàn trang"});
   await globalQuery.fill("Python");
   await globalQuery.press("Enter");
   await expect(page).toHaveURL(/\/jobs\?query=Python$/);
