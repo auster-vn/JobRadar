@@ -153,3 +153,11 @@ def normalize_title(raw_title: str) -> NormalizedTitle:
     if level in {"senior", "junior"} and not role.lower().startswith(level):
         role = f"{level.title()} {role}"
     return NormalizedTitle(role, level or "mid")
+
+
+def explicit_level(title: str) -> str | None:
+    """Only unambiguous evidence is suitable for a market cohort."""
+    levels = {level for pattern, level in LEVEL_PATTERNS if re.search(pattern, title, re.I)}
+    if re.search(r"\b(?:middle|mid)\b", title, re.I):
+        levels.add("mid")
+    return next(iter(levels)) if len(levels) == 1 else None

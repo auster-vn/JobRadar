@@ -13,7 +13,7 @@ from api.models import Company, Job, RawJob, ScrapeBatch
 from nlp.location_normalizer import normalize_locations
 from nlp.salary_parser import parse_salary
 from nlp.skill_extractor import extract_skills
-from nlp.title_normalizer import normalize_title
+from nlp.title_normalizer import explicit_level, normalize_title
 from scrapers.common.validator import RawJobValidator
 from scrapers.itviec.scraper import ITViecScraper
 from scrapers.topcv.scraper import TopCVScraper
@@ -30,7 +30,7 @@ def _normalize_company(value: str) -> str:
 async def _upsert_job(item: RawJobValidator) -> tuple[uuid.UUID, bool]:
     raw_payload = item.model_dump(mode="json")
     title = normalize_title(item.title)
-    job_level = item.job_level or title.level
+    job_level = item.job_level or explicit_level(item.title)
     salary = parse_salary(item.salary_text)
     extracted = extract_skills(" ".join([item.title, item.description or "", *item.skills]))
     required_skills = sorted({*item.skills, *extracted.required})

@@ -24,12 +24,16 @@ export function SourceCoverage({report}: {report: Report}) {
       return <li key={source.source}>
         <h3>{boardName(source.source)}</h3>
         <p className="source-state" data-status={status}>{statuses.get(status ?? "") ?? "Chưa rõ trạng thái"}</p>
+        {source.stalled && <p role="status">Chưa có tiến độ sau thời gian chờ.</p>}
         <dl>
           <div><dt>Ngày quét</dt><dd>{scan_day ? <time dateTime={scan_day}>{date.format(new Date(scan_day))}</time> : "Chưa ghi nhận"}</dd></div>
           <div><dt>Số trang đã đọc</dt><dd>{pages_read == null ? "Chưa ghi nhận" : number.format(pages_read)}</dd></div>
           <div><dt>Tin đang mở</dt><dd>{number.format(open_jobs)}</dd></div>
+          {source.full_salary != null && <div><dt>Lương đủ hai cận</dt><dd>{number.format(source.full_salary)}</dd></div>}
+          {source.labeled_salary != null && <div><dt>Đủ lương và cấp độ</dt><dd>{number.format(source.labeled_salary)}</dd></div>}
+          {source.missing_skills != null && <div><dt>Thiếu kỹ năng</dt><dd>{number.format(source.missing_skills)}</dd></div>}
         </dl>
-        <p className="source-last">Lần thu thành công gần nhất<br/>{last_success
+        <p className="source-last">Lần ghi nhận có dữ liệu gần nhất<br/>{last_success
           ? <time dateTime={last_success}>{time.format(new Date(last_success))} (giờ VN)</time> : "Chưa ghi nhận"}
           {stale && <strong>Quá 30 giờ khi công bố</strong>}
         </p>

@@ -23,7 +23,7 @@ def fold_query(value: str) -> str:
 
 
 def fold_column(value: SQLColumnExpression[str | None]) -> ColumnElement[str]:
-    return func.translate(func.lower(value), VI_FROM, VI_TO, type_=String)
+    return func.translate(func.lower(value), VI_FROM + VI_FROM.upper(), VI_TO * 2, type_=String)
 
 
 def open_job_filters(level: str | None, location: str | None) -> list[ColumnElement[bool]]:

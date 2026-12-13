@@ -46,13 +46,13 @@ def assess_salary_data_readiness(
     )
     for row in rows if segment_rows is None else segment_rows:
         role = canonical_role(row.get("title_normalized"))
-        if role is None:
+        if role is None or not row.get("job_level"):
             continue
         canonical_rows += 1
         location = normalize_location(str(row.get("location") or "")) or ""
         if location not in PRIMARY_CITIES:
             continue
-        key = (role, str(row.get("job_level") or "mid"), location)
+        key = (role, str(row["job_level"]), location)
         segments[key]["row_count"] += 1
         segments[key]["months"].add(_month(row.get("source_snapshot_date")))
 
