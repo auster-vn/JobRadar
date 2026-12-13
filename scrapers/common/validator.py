@@ -10,6 +10,7 @@ class RawJobValidator(BaseModel):
     platform: Literal["itviec", "topcv", "vietnamworks", "linkedin"]
     platform_job_id: str = Field(min_length=1, max_length=200)
     source_url: HttpUrl
+    it_category: bool = False
     title: str = Field(min_length=3, max_length=300)
     company_name: str = Field(min_length=1, max_length=300)
     company_logo_url: HttpUrl | None = None

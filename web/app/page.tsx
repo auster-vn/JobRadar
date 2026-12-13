@@ -1,36 +1,82 @@
-import {ArrowRight, BriefcaseBusiness, Building2, CalendarPlus, TrendingUp, WalletCards} from "lucide-react";
+import {ArrowRight, BriefcaseBusiness, ChartNoAxesColumnIncreasing} from "lucide-react";
 import Link from "next/link";
-
+import {getReport, reportBands, reportsConfigured} from "@/lib/reports";
+import {JobRecommendations} from "@/components/JobRecommendations";
 import {JobRow} from "@/components/JobRow";
-import {SalaryTrendChart} from "@/components/SalaryTrendChart";
+import {SalaryBands} from "@/components/SalaryBands";
+import {SalarySpotlight} from "@/components/SalarySpotlight";
 import {SkillChart} from "@/components/SkillChart";
-import {getJobs, getMarketOverview, getSkillDemand} from "@/lib/api";
+import {getJobs, getRecommendations, getMarketOverview, getSalaryBands, getSkillDemand} from "@/lib/api";
 
-const number = new Intl.NumberFormat("vi-VN");
-
+const number = new Intl.NumberFormat("vi-VN", {maximumFractionDigits: 1});
+const vietnamTime = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
+});
 export default async function DashboardPage() {
-  const [jobs, overview, skills] = await Promise.all([getJobs(6), getMarketOverview(), getSkillDemand(8)]);
-  const average = overview.average_salary ? `${Math.round(overview.average_salary / 1_000_000)}M` : "--";
+  const [jobs, recommendations, report, fallbackOverview, fallbackSkills, fallbackBands] = await Promise.all([
+    getJobs(6), getRecommendations(), reportsConfigured ? getReport().catch(() => null) : null,
+    reportsConfigured ? null : getMarketOverview(), reportsConfigured ? null : getSkillDemand(6),
+    reportsConfigured ? null : getSalaryBands(),
+  ]);
+  const overview = reportsConfigured ? report?.overview : fallbackOverview;
+  const skills = report?.skills.slice(0, 6) ?? fallbackSkills;
+  const bands = reportsConfigured ? reportBands(report) : fallbackBands;
+  const metrics = [
+    {label: "Tin đang mở", value: overview?.active_jobs},
+    {label: "Doanh nghiệp", value: overview?.companies},
+    {label: "Tin mới trong 7 ngày", value: overview?.new_this_week},
+    {label: "Lương trung bình", value: overview?.average_salary == null ? null : overview.average_salary / 1_000_000,
+      unit: "triệu đồng/tháng", sampleSize: overview?.average_salary_sample_size},
+  ];
+
   return (
     <div className="page-stack">
-      <section className="page-heading">
-        <div><p className="eyebrow">Thứ ba, 14 tháng 7</p><h1>Toàn cảnh thị trường</h1><p>Dữ liệu tuyển dụng công nghệ Việt Nam được tổng hợp và chuẩn hóa.</p></div>
-        <Link href="/salary" className="primary-button"><WalletCards size={17} />Kiểm tra mức lương</Link>
+      <header className="overview-hero">
+        <div className="hero-copy">
+          <h1>Thị trường việc làm IT</h1>
+          <p>Việc đang tuyển, kỹ năng và mức lương công khai tại Việt Nam.</p>
+          <div className="hero-actions">
+            <Link href="/jobs" className="primary-button">Tìm việc làm</Link>
+            <Link href="/salary" className="secondary-button">Tra cứu mức lương</Link>
+          </div>
+          {report && <p className="report-dateline">Công bố lúc <time dateTime={report.published_at}>
+            {vietnamTime.format(new Date(report.published_at))}</time> (giờ Việt Nam)</p>}
+        </div>
+        {report && <SalarySpotlight report={report} />}
+      </header>
+      <section aria-label="Chỉ số thị trường" className="overview-metrics">
+        <dl className="market-totals">{metrics.map(({label, value, unit, sampleSize}) =>
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value == null ? "—" : number.format(value)}{value != null && unit && <small>{unit}</small>}
+              {sampleSize != null && <small className="sample">{number.format(sampleSize)} tin có cả mức lương thấp nhất và cao nhất</small>}
+            </dd>
+          </div>)}</dl>
+        {!overview && <p className="inline-error">Chưa tải được chỉ số thị trường.</p>}
+        {overview && <p className="data-note">{overview.average_salary_sample_size == null
+          ? "Các chỉ số thị trường từ phiên bản API này có thể bao gồm tin Demo."
+          : <>Các chỉ số chỉ tính tin tuyển dụng thực đang mở. {overview.last_successful_scrape_at
+            ? <>Lượt thu thập thành công gần nhất kết thúc lúc <time dateTime={overview.last_successful_scrape_at}>
+              {vietnamTime.format(new Date(overview.last_successful_scrape_at))}</time> (giờ Việt Nam).</>
+            : "Chưa ghi nhận lượt thu thập thành công."}</>}</p>}
       </section>
-
-      <section className="metric-grid" aria-label="Chỉ số thị trường">
-        <article className="metric"><span className="metric-icon green"><BriefcaseBusiness size={19} /></span><div><p>Việc làm đang mở</p><strong>{number.format(overview.active_jobs)}</strong><small className="positive"><TrendingUp size={13} /> 8,4% tháng này</small></div></article>
-        <article className="metric"><span className="metric-icon coral"><Building2 size={19} /></span><div><p>Doanh nghiệp tuyển dụng</p><strong>{number.format(overview.companies)}</strong><small>Trên toàn quốc</small></div></article>
-        <article className="metric"><span className="metric-icon ochre"><CalendarPlus size={19} /></span><div><p>Tin mới tuần này</p><strong>{number.format(overview.new_this_week)}</strong><small className="positive"><TrendingUp size={13} /> 12,1% tuần trước</small></div></article>
-        <article className="metric"><span className="metric-icon ink"><WalletCards size={19} /></span><div><p>Lương trung bình</p><strong>{average}</strong><small>VND mỗi tháng</small></div></article>
+      <JobRecommendations initial={recommendations} />
+      <div className="dashboard-grid">
+        <article className="panel">
+          <div className="panel-heading">
+            <div><h2><ChartNoAxesColumnIncreasing aria-hidden size={20} />Kỹ năng nhà tuyển dụng yêu cầu</h2><p>Số tin đang mở yêu cầu kỹ năng trong 90 ngày qua</p></div>
+            <Link href="/market">Chi tiết <ArrowRight size={15} /></Link>
+          </div>
+          <SkillChart data={skills} />
+        </article>
+        <SalaryBands data={bands} />
+      </div>
+      <section className="panel jobs-panel">
+        <div className="panel-heading"><h2><BriefcaseBusiness aria-hidden size={20} />Việc làm mới nhất</h2>
+          <Link href="/jobs">Xem tất cả <ArrowRight size={15} /></Link></div>
+        <div className="job-list">{jobs?.data.length ? jobs.data.map(job => <JobRow job={job} key={job.id} />)
+          : <p className="workspace-state">{jobs ? "Chưa có tin đang mở." : "Chưa tải được danh sách việc làm."}</p>}</div>
       </section>
-
-      <section className="dashboard-grid">
-        <article className="panel skill-panel"><div className="panel-heading"><div><h2>Kỹ năng được săn đón</h2><p>Số tin yêu cầu kỹ năng trong 90 ngày</p></div><Link href="/market">Chi tiết <ArrowRight size={15} /></Link></div><SkillChart data={skills} /></article>
-        <article className="panel trend-panel"><div className="panel-heading"><div><h2>Xu hướng mức lương</h2><p>Trung vị toàn thị trường, triệu VND</p></div><span className="period-chip">6 tháng</span></div><SalaryTrendChart /><div className="trend-summary"><div><span>Hiện tại</span><strong>36,1M</strong></div><div><span>Tăng trưởng</span><strong className="positive">+15,7%</strong></div></div></article>
-      </section>
-
-      <section className="panel jobs-panel"><div className="panel-heading"><div><h2>Việc làm mới nhất</h2><p>{number.format(jobs.pagination.total_count)} cơ hội đang hoạt động</p></div><Link href="/jobs">Xem tất cả <ArrowRight size={15} /></Link></div><div className="job-list">{jobs.data.length ? jobs.data.map((job) => <JobRow job={job} key={job.id} />) : <div className="empty-state"><BriefcaseBusiness size={27} /><strong>Chưa có dữ liệu việc làm</strong><span>Bật scraper hoặc chạy seed demo để bắt đầu.</span></div>}</div></section>
     </div>
   );
 }

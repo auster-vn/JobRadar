@@ -1,39 +1,82 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.core.config import get_settings
 from api.core.database import get_session
 from api.schemas.jobs import SalaryBand
 from api.schemas.salary import SalaryPredictionRequest, SalaryPredictionResponse
 from api.services.salary_model import request_published_salary_model
 
+
+def _salary_sql(query: str) -> str:
+    # Select one of two fixed, server-owned relations. No interpolation of user input.
+    relation = (
+        "jobradar_private.salary_facts"
+        if get_settings().enable_published_reports
+        else "public.salary_market_data"
+    )
+    return query.replace("eligible_salary", relation)
+
+
 router = APIRouter(prefix="/api/salary", tags=["salary"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
-@router.post("/predict", response_model=SalaryPredictionResponse)
-async def predict_salary(
-    payload: SalaryPredictionRequest, session: Session
-) -> SalaryPredictionResponse:
-    row = (
+async def _market_sample(payload: SalaryPredictionRequest, session: AsyncSession) -> RowMapping:
+    title = payload.title.strip().casefold()
+    city = payload.location.strip().casefold()
+    if (
+        get_settings().enable_published_reports
+        and payload.level == "mid"
+        and title in {"backend developer", "business analyst", "qa engineer"}
+        and city in {"ha noi", "ho chi minh"}
+    ):
+        result = await session.execute(
+            text("""
+                SELECT doc->>'dataset_version' AS dataset_version, s.*
+                FROM (SELECT public.jobradar_report(NULL) AS doc) report
+                CROSS JOIN LATERAL jsonb_to_recordset(
+                  CASE WHEN :recent THEN doc->'recent_segments' ELSE doc->'segments' END
+                ) AS s(
+                    title text, location text, level text, sample_size int, p25 bigint,
+                    median bigint, p75 bigint, sources text[], period_start date, period_end date)
+                WHERE lower(s.title)=:title AND lower(s.location)=:city AND s.level=:level
+            """),
+            {
+                "title": title,
+                "city": city,
+                "level": payload.level,
+                "recent": payload.horizon == "recent",
+            },
+        )
+        published = result.mappings().one_or_none()
+        if published is None:
+            raise HTTPException(503, "No published salary segment")
+        return published
+
+    return (
         (
             await session.execute(
                 text(
-                    """
+                    _salary_sql(
+                        """
                 WITH comparable AS (
                   SELECT source, source_snapshot_date, CASE
                     WHEN salary_min IS NOT NULL AND salary_max IS NOT NULL
                       THEN (salary_min + salary_max) / 2
                     ELSE coalesce(salary_min, salary_max)
                   END AS midpoint
-                  FROM salary_market_data
-                  WHERE true
-                    AND title_normalized ILIKE '%' || cast(:title as text) || '%'
+                  FROM eligible_salary
+                  WHERE salary_min BETWEEN 1000000 AND salary_max AND salary_max<=200000000
+                    AND source_snapshot_date <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                    AND (NOT :recent OR (is_live AND source_snapshot_date >=
+                         (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-89))
+                    AND lower(title_normalized) = lower(trim(cast(:title as text)))
                     AND job_level = cast(:level as text)
-                    AND location ILIKE '%' || cast(:location as text) || '%'
-                    AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
+                    AND lower(location) = lower(trim(cast(:location as text)))
                     AND (
                       (is_live AND source_snapshot_date >= current_date - interval '6 months')
                       OR (
@@ -51,50 +94,64 @@ async def predict_salary(
                   max(source_snapshot_date) AS period_end
                 FROM comparable WHERE midpoint BETWEEN 1000000 AND 200000000
                 """
+                    )
                 ),
-                {"title": payload.title, "level": payload.level, "location": payload.location},
+                {
+                    "title": payload.title,
+                    "recent": payload.horizon == "recent",
+                    "level": payload.level,
+                    "location": payload.location,
+                },
             )
         )
         .mappings()
         .one()
     )
+
+
+@router.post("/predict", response_model=SalaryPredictionResponse)
+async def predict_salary(
+    payload: SalaryPredictionRequest, session: Session
+) -> SalaryPredictionResponse:
+    row = await _market_sample(payload, session)
     sample_size = row["sample_size"] or 0
     if sample_size >= 3 and row["median"]:
         return SalaryPredictionResponse(
+            horizon=payload.horizon,
             salary_estimate=row["median"],
             salary_p25=row["p25"],
             salary_p75=row["p75"],
             sample_size=sample_size,
             source="market_quantiles",
+            dataset_version=row.get("dataset_version"),
             sources=row["sources"] or [],
             period_start=row["period_start"],
             period_end=row["period_end"],
         )
-    model_prediction = await request_published_salary_model(payload)
+    model_prediction = (
+        await request_published_salary_model(payload) if payload.horizon == "history" else None
+    )
     if model_prediction is not None:
         return SalaryPredictionResponse(
             **model_prediction,
             sample_size=sample_size,
             source="published_salary_model",
+            sources=row["sources"] or [],
+            period_start=row["period_start"],
+            period_end=row["period_end"],
+            dataset_version=row.get("dataset_version"),
         )
-    level_base = {
-        "intern": 8_000_000,
-        "fresher": 12_000_000,
-        "junior": 18_000_000,
-        "mid": 30_000_000,
-        "senior": 45_000_000,
-        "lead": 60_000_000,
-        "manager": 70_000_000,
-        "director": 90_000_000,
-    }.get(payload.level, 30_000_000)
-    experience_adjustment = min(payload.experience_years, 15) * 1_200_000
-    estimate = int(level_base + experience_adjustment)
     return SalaryPredictionResponse(
-        salary_estimate=estimate,
-        salary_p25=int(estimate * 0.8),
-        salary_p75=int(estimate * 1.2),
+        salary_estimate=None,
+        salary_p25=None,
+        salary_p75=None,
+        horizon=payload.horizon,
         sample_size=sample_size,
-        source="cold_start_fallback",
+        source="insufficient_data",
+        sources=row["sources"] or [],
+        period_start=row["period_start"],
+        period_end=row["period_end"],
+        dataset_version=row.get("dataset_version"),
     )
 
 
@@ -107,7 +164,8 @@ async def salary_bands(
 ) -> list[SalaryBand]:
     rows = await session.execute(
         text(
-            """
+            _salary_sql(
+                """
             WITH disclosed AS (
               SELECT title_normalized, job_level, location, source, source_snapshot_date,
                 CASE
@@ -115,8 +173,9 @@ async def salary_bands(
                     THEN (salary_min + salary_max) / 2
                   ELSE coalesce(salary_min, salary_max)
                 END AS midpoint
-              FROM salary_market_data
-              WHERE (salary_min IS NOT NULL OR salary_max IS NOT NULL)
+              FROM eligible_salary
+              WHERE salary_min BETWEEN 1000000 AND salary_max AND salary_max<=200000000
+                AND source_snapshot_date <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
                 AND (
                   cast(:title as text) IS NULL
                   OR title_normalized ILIKE '%' || cast(:title as text) || '%'
@@ -145,6 +204,7 @@ async def salary_bands(
             GROUP BY title_normalized, job_level, location HAVING count(*) >= 3
             ORDER BY sample_size DESC LIMIT 50
             """
+            )
         ),
         {"title": title, "level": level, "location": location},
     )
@@ -160,7 +220,8 @@ async def salary_benchmark(
 ) -> dict[str, object]:
     rows = await session.execute(
         text(
-            """
+            _salary_sql(
+                """
             SELECT job_level AS level, location,
               count(*)::int AS sample_size,
               percentile_cont(0.25) WITHIN GROUP (
@@ -175,13 +236,14 @@ async def salary_benchmark(
               array_agg(distinct source order by source) AS sources,
               min(source_snapshot_date) AS period_start,
               max(source_snapshot_date) AS period_end
-            FROM salary_market_data
-            WHERE title_normalized ILIKE '%' || cast(:title AS text) || '%'
-              AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
+            FROM eligible_salary
+            WHERE lower(title_normalized) = lower(trim(cast(:title AS text)))
+              AND salary_min BETWEEN 1000000 AND salary_max AND salary_max<=200000000
+              AND source_snapshot_date <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
               AND (cast(:level AS text) IS NULL OR job_level = cast(:level AS text))
               AND (
                 cast(:location AS text) IS NULL
-                OR location ILIKE '%' || cast(:location AS text) || '%'
+                OR lower(location) = lower(trim(cast(:location AS text)))
               )
               AND (
                 (is_live AND source_snapshot_date >= current_date - interval '6 months')
@@ -194,6 +256,7 @@ async def salary_benchmark(
             HAVING count(*) >= 3
             ORDER BY sample_size DESC
             """
+            )
         ),
         {"title": title, "level": level, "location": location},
     )

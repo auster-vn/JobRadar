@@ -1,0 +1,2 @@
+[functions.daily-scrape]
+verify_jwt = false

@@ -34,7 +34,7 @@ async def test_topcv_scraper_paginates() -> None:
     client = FakeClient()
     jobs = await TopCVScraper(cast(EthicalHttpClient, client)).scrape(max_pages=2)
 
-    assert client.urls == [LISTING_URL, f"{LISTING_URL}?page=2"]
+    assert client.urls == [LISTING_URL, f"{LISTING_URL}&page=2"]
     assert [job.platform_job_id for job in jobs] == ["101", "102"]
 
 
@@ -125,8 +125,8 @@ async def test_topcv_scraper_switches_to_renderer_after_http_403() -> None:
     ).scrape(max_pages=2)
 
     assert client.get_urls == [LISTING_URL]
-    assert client.authorized_urls == [LISTING_URL, f"{LISTING_URL}?page=2"]
-    assert renderer.urls == [LISTING_URL, f"{LISTING_URL}?page=2"]
+    assert client.authorized_urls == [LISTING_URL, f"{LISTING_URL}&page=2"]
+    assert renderer.urls == [LISTING_URL, f"{LISTING_URL}&page=2"]
     assert [job.platform_job_id for job in jobs] == ["201", "202"]
 
 

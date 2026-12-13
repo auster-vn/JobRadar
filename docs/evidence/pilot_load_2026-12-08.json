@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-08",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "scope": "Warm FastAPI HTTP and PostgreSQL on loopback using the same fixture and software versions for each phase. The executor restarted between phases and its hardware allocation was unverified. Client network, hosting cold starts and browser rendering were outside the measured path.",
+  "k6_version": "1.0.0",
+  "scenario": "tests/load/pilot.js",
+  "minutes_per_run": 15,
+  "mix_percent": {
+    "job_search": 60,
+    "market_overview": 25,
+    "salary_bands": 15
+  },
+  "dataset": {
+    "shape_sha256": "2ff19a6f41122eafe61248e356a60a8beb5e57218606bf49519fa503b12ab7cc",
+    "postings": 254,
+    "active_postings": 189,
+    "active_employers": 129,
+    "salary_market_rows": 3261,
+    "job_index_bytes": 114688,
+    "version": "387273a577e41fc1ceafbfa66be7a5020be16f1dd3c7462028f237dcc1878722",
+    "construction": "Matched production platform, title, level, location, week, activity and salary-missingness groups with synthetic job rows, then imported the repository salary observations."
+  },
+  "setup": {
+    "rate_limiting": "disabled on loopback",
+    "baseline_revision": "1d2a0dfcc9527886b8d30d0184a55af89437c29e",
+    "release_revision": "fa5c2f4ecf704eec0a884ba176e7af6c4a20f46a",
+    "release_published_reports": true
+  },
+  "unmeasured": [
+    "connection-pool wait",
+    "cache hit rate",
+    "hosting cost per 1,000 requests",
+    "cold-start latency",
+    "mobile browser p75"
+  ],
+  "units": {
+    "durations": "milliseconds"
+  },
+  "runs": [
+    {
+      "version": "baseline",
+      "target_requests_per_second": 10,
+      "summary_written_at": "2026-12-08T12:37:42+07:00",
+      "http_requests": 8997,
+      "http_5xx": 0,
+      "http_429": 0,
+      "unsuccessful_checks": 0,
+      "dropped_iterations": 4,
+      "request_duration": {
+        "jobs": {
+          "p50": 5.79,
+          "p95": 9.091
+        },
+        "market": {
+          "p50": 2.142,
+          "p95": 3.65
+        },
+        "salary": {
+          "p50": 9.169,
+          "p95": 14.247
+        }
+      },
+      "failed_thresholds": [
+        "dropped_iterations count==0"
+      ]
+    },
+    {
+      "version": "baseline",
+      "target_requests_per_second": 25,
+      "summary_written_at": "2026-12-08T12:52:56+07:00",
+      "http_requests": 22501,
+      "http_5xx": 0,
+      "http_429": 0,
+      "unsuccessful_checks": 0,
+      "dropped_iterations": 0,
+      "request_duration": {
+        "jobs": {
+          "p50": 5.741,
+          "p95": 9.169
+        },
+        "market": {
+          "p50": 2.065,
+          "p95": 3.582
+        },
+        "salary": {
+          "p50": 9.088,
+          "p95": 13.109
+        }
+      },
+      "failed_thresholds": []
+    },
+    {
+      "version": "release",
+      "target_requests_per_second": 10,
+      "summary_written_at": "2026-12-08T17:42:31+07:00",
+      "http_requests": 9000,
+      "http_5xx": 0,
+      "http_429": 0,
+      "unsuccessful_checks": 0,
+      "dropped_iterations": 0,
+      "request_duration": {
+        "jobs": {
+          "p50": 5.651,
+          "p95": 8.666
+        },
+        "market": {
+          "p50": 2.194,
+          "p95": 3.598
+        },
+        "salary": {
+          "p50": 8.867,
+          "p95": 12.885
+        }
+      },
+      "failed_thresholds": []
+    },
+    {
+      "version": "release",
+      "target_requests_per_second": 25,
+      "summary_written_at": "2026-12-08T17:57:31+07:00",
+      "http_requests": 22501,
+      "http_5xx": 0,
+      "http_429": 0,
+      "unsuccessful_checks": 0,
+      "dropped_iterations": 0,
+      "request_duration": {
+        "jobs": {
+          "p50": 5.522,
+          "p95": 8.464
+        },
+        "market": {
+          "p50": 2.064,
+          "p95": 3.348
+        },
+        "salary": {
+          "p50": 8.787,
+          "p95": 11.973
+        }
+      },
+      "failed_thresholds": []
+    }
+  ]
+}

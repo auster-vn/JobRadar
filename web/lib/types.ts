@@ -25,7 +25,7 @@ export type Job = {
 
 export type JobPage = {
   data: Job[];
-  pagination: {limit: number; next_cursor: string | null; has_more: boolean; total_count: number};
+  pagination: {limit: number; next_cursor: string | null; has_more: boolean; total_count: number | null};
 };
 
 export type MarketOverview = {
@@ -33,6 +33,8 @@ export type MarketOverview = {
   companies: number;
   new_this_week: number;
   average_salary: number | null;
+  average_salary_sample_size?: number;
+  last_successful_scrape_at?: string | null;
 };
 
 export type SkillDemand = {
@@ -51,4 +53,5 @@ export type SalaryBand = {
   median: number;
   p75: number;
   currency: string;
+  period_end: string | null;
 };

@@ -5,6 +5,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
+from scrapers.common.skills import parse_posting_skills
 from scrapers.common.validator import RawJobValidator
 
 BASE_URL = "https://itviec.com"
@@ -111,12 +112,7 @@ def enrich_from_detail(job: RawJobValidator, html: str) -> RawJobValidator:
         if isinstance(description_html, str)
         else job.description
     )
-    raw_skills = payload.get("skills")
-    detail_skills = (
-        [skill.strip() for skill in raw_skills.split(",") if skill.strip()]
-        if isinstance(raw_skills, str)
-        else []
-    )
+    detail_skills = parse_posting_skills(payload.get("skills"))
     expires_at: datetime | None = None
     valid_through = payload.get("validThrough")
     if isinstance(valid_through, str):

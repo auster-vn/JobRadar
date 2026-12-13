@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from api.core.database import session_factory
 from api.models import Job
-from nlp.title_normalizer import normalize_title
+from nlp.title_normalizer import explicit_level, normalize_title
 
 
 async def backfill_job_titles() -> dict[str, int]:
@@ -13,9 +13,10 @@ async def backfill_job_titles() -> dict[str, int]:
         for job in jobs:
             scanned += 1
             normalized = normalize_title(job.title)
-            if job.title_normalized == normalized.title and job.job_level == normalized.level:
+            level = explicit_level(job.title) or job.job_level
+            if job.title_normalized == normalized.title and job.job_level == level:
                 continue
             job.title_normalized = normalized.title
-            job.job_level = normalized.level
+            job.job_level = level
             updated += 1
     return {"scanned": scanned, "updated": updated}

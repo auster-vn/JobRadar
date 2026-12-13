@@ -38,6 +38,19 @@ def test_normalize_primary_location_uses_first_explicit_location() -> None:
     assert normalize_primary_location("Hà Nội & Hồ Chí Minh (mới)") == "Ha Noi"
 
 
+@pytest.mark.parametrize(
+    ("raw", "market"),
+    [
+        ("Ho Chi Minh City", "Ho Chi Minh"),
+        ("Hanoi, Ho Chi Minh City", "Ha Noi"),
+        ("Quận 10, Hồ Chí Minh", "Ho Chi Minh"),
+        ("Thanh Hoá, Quảng Ninh", "Thanh Hóa"),
+    ],
+)
+def test_salary_market_aliases(raw: str, market: str) -> None:
+    assert normalize_primary_location(raw) == market
+
+
 class _AsyncContext:
     def __init__(self, value: object) -> None:
         self.value = value

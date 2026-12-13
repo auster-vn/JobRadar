@@ -43,6 +43,10 @@ class EthicalHttpClient:
         self._cache_ttl = cache_ttl_seconds
         self._cache: dict[str, CachedResponse] = {}
 
+    def increase_minimum_interval(self, seconds: float) -> None:
+        """Slow the existing limiter without resetting its last request or robots state."""
+        self._limiter.minimum_interval = max(self._limiter.minimum_interval, seconds)
+
     @staticmethod
     def _same_registered_domain(first_url: str, second_url: str) -> bool:
         def registered_domain(url: str) -> str:
@@ -77,7 +81,8 @@ class EthicalHttpClient:
         await self.authorize(url)
         response = await self._client.get(url)
         response.raise_for_status()
-        self._cache[url] = CachedResponse(response.text, time.monotonic() + self._cache_ttl)
+        if use_cache:
+            self._cache[url] = CachedResponse(response.text, time.monotonic() + self._cache_ttl)
         return response.text
 
     @retry(
@@ -107,5 +112,6 @@ class EthicalHttpClient:
         response = await self._client.post(url, json=payload)
         response.raise_for_status()
         body = response.text
-        self._cache[cache_key] = CachedResponse(body, time.monotonic() + self._cache_ttl)
+        if use_cache:
+            self._cache[cache_key] = CachedResponse(body, time.monotonic() + self._cache_ttl)
         return json.loads(body)

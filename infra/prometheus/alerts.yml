@@ -23,12 +23,12 @@ groups:
         annotations:
           summary: API 5xx rate exceeds 5 percent
       - alert: ScraperSilent
-        expr: jobradar_last_successful_scrape_age_seconds > 172800
+        expr: jobradar_last_successful_scrape_age_seconds > 108000
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: A scraper has not completed for 48 hours
+          summary: '{{ $labels.platform }} has no completed collection within 30 hours'
       - alert: SalaryModelDrift
         expr: jobradar_salary_model_mape > 0.20
         for: 30m

@@ -2,7 +2,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
-LOCATION_NORMALIZER_REVISION = "2026-07-19.1"
+LOCATION_NORMALIZER_REVISION = "2026-12-07.1"
 
 _NEW_MARKER = re.compile(r"\s*\(\s*mới\s*\)\s*", re.IGNORECASE)
 _OTHER_LOCATIONS = re.compile(r"^(?:\d+\s+)?nơi\s+khác$", re.IGNORECASE)
@@ -24,6 +24,9 @@ _CANONICAL_CITIES = {
     "ha noi": "Ha Noi",
     "hanoi": "Ha Noi",
     "hn": "Ha Noi",
+    "ho chi minh city": "Ho Chi Minh",
+    "hai phong": "Hải Phòng",
+    "thanh hoa": "Thanh Hóa",
     "ho chi minh": "Ho Chi Minh",
     "hcm": "Ho Chi Minh",
     "hcmc": "Ho Chi Minh",
@@ -56,5 +59,12 @@ def normalize_locations(values: Iterable[str]) -> list[str]:
 
 
 def normalize_primary_location(value: str | None) -> str | None:
-    locations = normalize_locations([value]) if value else []
+    # Salary observations have one market. Preserve a district/province address
+    # as a single place, and choose the first market in multi-city listings.
+    if not value:
+        return None
+    parts = value.split(",")
+    if len(parts) == 2 and _lookup_key(parts[0]) in {"binh thanh", "quan 10", "tp rach gia"}:
+        parts = parts[1:]
+    locations = normalize_locations(parts)
     return locations[0] if locations else None
