@@ -72,9 +72,9 @@ ON CONFLICT(platform,platform_job_id) DO UPDATE SET
     THEN excluded.skills_nice_to_have ELSE j.skills_nice_to_have END,
   description_cleaned=coalesce(j.description_raw,excluded.description_cleaned),
   posted_at=least(j.posted_at,excluded.posted_at),expires_at=excluded.expires_at,
-  salary_min=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_min ELSE excluded.salary_min END,
-  salary_max=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_max ELSE excluded.salary_max END,
-  salary_negotiable=CASE WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL
+  salary_min=CASE WHEN excluded.salary_negotiable THEN NULL WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_min ELSE excluded.salary_min END,
+  salary_max=CASE WHEN excluded.salary_negotiable THEN NULL WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL THEN j.salary_max ELSE excluded.salary_max END,
+  salary_negotiable=CASE WHEN excluded.salary_negotiable THEN true WHEN excluded.salary_max IS NULL AND excluded.salary_min IS NULL
     AND (j.salary_min IS NOT NULL OR j.salary_max IS NOT NULL) THEN j.salary_negotiable ELSE excluded.salary_negotiable END,
   experience_years_min=coalesce(excluded.experience_years_min,j.experience_years_min),
   experience_years_max=coalesce(excluded.experience_years_max,j.experience_years_max),

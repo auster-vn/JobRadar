@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from statistics import median
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -93,11 +94,13 @@ WHERE source_snapshot_date IS NOT NULL
   AND (
     (
       is_live AND NOT retained_history
-      AND source_snapshot_date >= current_date - interval '6 months'
+      AND source_snapshot_date >=
+        (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '6 months'
     )
     OR (
       (NOT is_live OR retained_history)
-      AND source_snapshot_date >= current_date - interval '24 months'
+      AND source_snapshot_date >=
+        (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '24 months'
     )
   )
 ORDER BY source_snapshot_date, source_key
@@ -266,23 +269,39 @@ def split_salary_rows(
         held_groups = {r["duplicate_group"] for r in test_rows if r.get("duplicate_group")}
         train = [r for r in train if r.get("duplicate_group") not in held_groups]
         return train, test_rows, f"temporal:first_seen_at={frozen_holdout.first_seen_at}"
-    dates = sorted({_observation_date(row) for row in ordered})
+
+    def available_day(row: dict[str, Any]) -> date:
+        seen = row.get("first_seen_at")
+        if not seen:
+            return _observation_date(row)
+        if not isinstance(seen, datetime) or seen.tzinfo is None:
+            raise ValueError("first_seen_at must be a timezone-aware datetime")
+        return max(_observation_date(row), seen.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date())
+
+    dates = sorted({available_day(row) for row in ordered})
     temporal_candidates: list[tuple[int, date]] = []
     target_test_size = max(MIN_TEST_ROWS, round(len(ordered) * 0.2))
     for cutoff in dates[1:]:
-        test_size = sum(_observation_date(row) >= cutoff for row in ordered)
+        test_size = sum(available_day(row) >= cutoff for row in ordered)
         train_size = len(ordered) - test_size
         if train_size >= MIN_TRAINING_ROWS and test_size >= MIN_TEST_ROWS:
             temporal_candidates.append((abs(test_size - target_test_size), cutoff))
     if temporal_candidates:
         cutoff = min(temporal_candidates)[1]
-        train = [row for row in ordered if _observation_date(row) < cutoff]
-        test_rows = [row for row in ordered if _observation_date(row) >= cutoff]
+        test_rows = [row for row in ordered if available_day(row) >= cutoff]
+        held_groups = {r["duplicate_group"] for r in test_rows if r.get("duplicate_group")}
+        train = [
+            row
+            for row in ordered
+            if available_day(row) < cutoff and row.get("duplicate_group") not in held_groups
+        ]
         return train, test_rows, f"temporal:{cutoff.isoformat()}"
 
     train, test_rows = [], []
     for row in ordered:
-        digest = hashlib.sha256(str(row["source_key"]).encode()).digest()
+        digest = hashlib.sha256(
+            str(row.get("duplicate_group") or row["source_key"]).encode()
+        ).digest()
         (test_rows if int.from_bytes(digest[:4]) % 5 == 0 else train).append(row)
     return train, test_rows, "stable_source_hash_80_20"
 
@@ -486,6 +505,8 @@ def train_and_evaluate(
     rows: Sequence[dict[str, Any]],
     output_dir: Path = Path("artifacts/salary"),
     frozen_holdout: FrozenHoldout | None = None,
+    *,
+    validation_windows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if len(rows) < MIN_TRAINING_ROWS + MIN_TEST_ROWS:
         return {
@@ -500,6 +521,15 @@ def train_and_evaluate(
     from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error, r2_score
 
     source_revision = get_settings().source_revision
+    if frozen_holdout:
+        missing = frozen_holdout.source_keys.difference(str(r["source_key"]) for r in rows)
+        if missing:
+            return {
+                "status": "skipped",
+                "reason": "holdout_incompatible_with_eligible_rows",
+                "missing_keys": len(missing),
+                "holdout": frozen_holdout.cohort_id,
+            }
     raw_train_rows, raw_test_rows, split_strategy = split_salary_rows(rows, frozen_holdout)
     data_readiness = assess_salary_data_readiness(rows, segment_rows=raw_train_rows)
     train_rows, train_segment_count = build_market_benchmark_rows(raw_train_rows)
@@ -607,11 +637,22 @@ def train_and_evaluate(
         ),
         encoding="utf-8",
     )
+    from ml.market_evaluation import release_eligible
+
     failed_gates = publication_gate_failures(float(metrics["test_mape"]), data_readiness)
     if float(metrics["test_mape"]) >= float(metrics["segment_baseline_mape"]) or (
         float(metrics["test_mae"]) > float(metrics["segment_baseline_mae"])
     ):
         failed_gates.append("segment_baseline")
+    supported = validation_windows or []
+    if (
+        not split_strategy.startswith("temporal:")
+        or not source_revision
+        or source_revision == "local"
+        or not all(w.get("source_revision") == source_revision for w in supported[-2:])
+        or not release_eligible(supported, "xgb_ensemble")
+    ):
+        failed_gates.append("verified_forward_windows")
     if failed_gates:
         (candidate_dir / "metadata.json").write_text(
             json.dumps(

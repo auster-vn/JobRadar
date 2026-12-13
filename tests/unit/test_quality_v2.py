@@ -55,3 +55,21 @@ def test_frozen_manifest_rejects_demo_future_rows_and_duplicates() -> None:
     assert [x["source_key"] for x in testing] == ["test"]
     with pytest.raises(ValueError, match="Demo"):
         split_salary_rows([*rows, {**row, "source_key": "demo:mock"}], frozen)
+
+
+def test_temporal_training_keys_respect_late_arrivals_and_reposts() -> None:
+    from ml.salary.training import train_and_evaluate
+
+    rows = [
+        {"source_key": str(i), "source_snapshot_date": date(2026, 1, 1 + i // 50)}
+        for i in range(300)
+    ]
+    rows[1]["first_seen_at"] = datetime(2026, 1, 5, 18, 0, tzinfo=UTC)
+    rows[0]["duplicate_group"] = rows[280]["duplicate_group"] = "duplicate"
+    train, test, _ = split_salary_rows(rows)
+    assert rows[1] in test and rows[0] not in train
+    holdout = FrozenHoldout("legacy", "2026-01-01T00:00:00+00:00", frozenset({"missing"}), "a", "b")
+    assert (
+        train_and_evaluate(rows, frozen_holdout=holdout)["reason"]
+        == "holdout_incompatible_with_eligible_rows"
+    )
