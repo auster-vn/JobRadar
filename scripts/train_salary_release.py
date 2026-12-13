@@ -11,16 +11,22 @@ from ml.salary.training import load_frozen_holdout, load_salary_rows, train_and_
 from ml.serving import PublishedSalaryModel
 
 
-async def train_release(output_dir: Path) -> dict[str, Any]:
+async def train_release(output_dir: Path, validation_path: Path | None = None) -> dict[str, Any]:
     settings = get_settings()
     if re.fullmatch(r"[0-9a-f]{40}", settings.source_revision) is None:
         raise ValueError("SOURCE_REVISION must be a 40-character Git SHA")
     if not settings.salary_holdout_manifest:
         raise ValueError("SALARY_HOLDOUT_MANIFEST is required for release training")
 
+    windows = (
+        json.loads(await asyncio.to_thread(validation_path.read_text)) if validation_path else []
+    )
+    if not isinstance(windows, list) or not all(isinstance(w, dict) for w in windows):
+        raise ValueError("Invalid forward validation evidence")
     result = train_and_evaluate(
         await load_salary_rows(),
         output_dir=output_dir,
+        validation_windows=windows,
         frozen_holdout=load_frozen_holdout(Path(settings.salary_holdout_manifest)),
     )
     if result.get("status") != "published":
@@ -46,8 +52,9 @@ async def train_release(output_dir: Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the release-bound salary model")
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/salary"))
+    parser.add_argument("--verified-windows", type=Path)
     args = parser.parse_args()
-    result = asyncio.run(train_release(args.output_dir))
+    result = asyncio.run(train_release(args.output_dir, args.verified_windows))
     print(
         json.dumps(
             {

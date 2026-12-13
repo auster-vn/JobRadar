@@ -17,9 +17,10 @@ import httpx
 from bs4 import BeautifulSoup
 
 from api.core.config import get_settings
+from nlp.job_signals import signals
 from nlp.location_normalizer import normalize_locations
 from nlp.salary_parser import parse_salary
-from nlp.title_normalizer import LEVEL_PATTERNS, normalize_title
+from nlp.title_normalizer import normalize_title
 from scrapers.common.http_client import EthicalHttpClient
 from scrapers.common.it_scope import is_it_role
 from scrapers.common.skills import parse_posting_skills
@@ -88,6 +89,12 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
             except ValueError:
                 continue
             skills = job.skills + parse_posting_skills(node.get("skills"))
+            detail = node.get("description")
+            description = (
+                BeautifulSoup(detail[:60000], "html.parser").get_text("\n", strip=True)
+                if isinstance(detail, str) and detail.strip()
+                else job.description
+            )
             employment = {
                 "FULL_TIME": "full_time",
                 "PART_TIME": "part_time",
@@ -104,6 +111,7 @@ def verified_detail(job: RawJobValidator, html: str) -> RawJobValidator | None:
             cities = [a.get("addressRegion") or a.get("addressLocality") for a in addresses]
             return job.model_copy(
                 update={
+                    "description": description,
                     "location": job.location or [c for c in cities if isinstance(c, str) and c],
                     "posted_at": posted_at,
                     "expires_at": expires_at,
@@ -134,31 +142,21 @@ def record(job: RawJobValidator, seen: datetime) -> dict[str, object] | None:
     if salary_text and "sign in" in salary_text.lower():
         salary_text = None
     salary = parse_salary(salary_text)
-    levels = [level for pattern, level in LEVEL_PATTERNS if re.search(pattern, job.title, re.I)]
-    level = job.job_level or (levels[0] if len(levels) == 1 else None)
-    if not level and not levels and re.search(r"\b(?:middle|mid)\b", job.title, re.I):
-        level = "mid"
     return {
         "platform_job_id": job.platform_job_id,
         "source_url": url._replace(query="", fragment="").geturl(),
         "title": job.title,
         "title_normalized": normalize_title(job.title).title,
-        "job_level": level,
         "company_name": job.company_name,
         "company_key": company,
         "location": locations,
-        "skills": job.skills,
         "job_type": job.job_type,
         "posted_at": job.posted_at.isoformat(),
         "expires_at": job.expires_at.isoformat(),
         "salary_text": salary_text,
         "salary_min": salary.min_vnd,
         "salary_max": salary.max_vnd,
-        "salary_negotiable": bool(
-            salary_text and re.search(r"thoả thuận|thỏa thuận|negotiab", salary_text, re.I)
-        ),
-        "experience_years_min": job.experience_years_min,
-        "experience_years_max": job.experience_years_max,
+        **signals(job, salary),
     }
 
 

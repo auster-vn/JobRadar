@@ -13,7 +13,7 @@ from api.services.salary_observation_import import import_salary_observations
 from api.services.topcv_salary_import import SOURCE as TOPCV_SOURCE
 from api.services.vietjobs_import import SOURCE as VIETJOBS_SOURCE
 from nlp.location_normalizer import LOCATION_NORMALIZER_REVISION, normalize_primary_location
-from nlp.title_normalizer import TITLE_NORMALIZER_REVISION, normalize_title
+from nlp.title_normalizer import TITLE_NORMALIZER_REVISION, explicit_level, normalize_title
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +96,9 @@ def read_snapshot(path: Path) -> list[dict[str, object]]:
             source_metadata = json.loads(row["source_metadata"])
             if not isinstance(source_metadata, dict):
                 raise ValueError(f"invalid source metadata for {source_record_id}")
+            source_metadata["level_source"] = (
+                "title" if explicit_level(row["title"]) else "legacy_default"
+            )
             source_metadata["location_normalizer_revision"] = LOCATION_NORMALIZER_REVISION
             source_metadata["title_normalizer_revision"] = TITLE_NORMALIZER_REVISION
             salary_min = _optional_decimal(row["salary_min"])

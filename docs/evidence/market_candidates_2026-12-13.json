@@ -1,0 +1,159 @@
+{
+  "holdout": "topcv-it-first-seen-2026-07-19",
+  "historical_convention": {
+    "status": "shadow",
+    "train": 1171,
+    "train_groups": 95,
+    "test": 69,
+    "test_groups": 6,
+    "groups_with_support": 2,
+    "scores": {
+      "global": {
+        "mape": 0.19271759763481985,
+        "macro_mape": 0.19228854417775915,
+        "mae_vnd": 3920290,
+        "p90_ape": 0.3333333333333333
+      },
+      "segment": {
+        "mape": 0.1061061414581463,
+        "macro_mape": 0.14641552830474328,
+        "mae_vnd": 2260870,
+        "p90_ape": 0.14942528735632185
+      },
+      "shrinkage": {
+        "mape": 0.1061061414581463,
+        "macro_mape": 0.14641552830474328,
+        "mae_vnd": 2260870,
+        "p90_ape": 0.14942528735632185
+      },
+      "xgb_quantile": {
+        "mape": 0.12422094792922687,
+        "macro_mape": 0.14975295221896143,
+        "mae_vnd": 2621962,
+        "p90_ape": 0.2003893
+      },
+      "catboost": {
+        "mape": 0.10763866439648592,
+        "macro_mape": 0.12017614853574754,
+        "mae_vnd": 2252266,
+        "p90_ape": 0.15110332971931323
+      },
+      "lightgbm": {
+        "mape": 0.09146945601035159,
+        "macro_mape": 0.11503107213802816,
+        "mae_vnd": 1946068,
+        "p90_ape": 0.12000048541502734
+      }
+    },
+    "reason": "Needs independent forward windows and support"
+  },
+  "strict": {
+    "status": "shadow",
+    "train": 161,
+    "train_groups": 29,
+    "test": 10,
+    "test_groups": 2,
+    "groups_with_support": 0,
+    "scores": {
+      "global": {
+        "mape": 0.3793103448275862,
+        "macro_mape": 0.3793103448275862,
+        "mae_vnd": 8250000,
+        "p90_ape": 0.3793103448275862
+      },
+      "segment": {
+        "mape": 0.12643678160919541,
+        "macro_mape": 0.14942528735632185,
+        "mae_vnd": 2750000,
+        "p90_ape": 0.26436781609195403
+      },
+      "shrinkage": {
+        "mape": 0.12643678160919541,
+        "macro_mape": 0.14942528735632185,
+        "mae_vnd": 2750000,
+        "p90_ape": 0.26436781609195403
+      },
+      "xgb_quantile": {
+        "mape": 0.11629642298850575,
+        "macro_mape": 0.13741006896551725,
+        "mae_vnd": 2529447,
+        "p90_ape": 0.2429782988505747
+      },
+      "catboost": {
+        "mape": 0.1930714113896696,
+        "macro_mape": 0.20405184257720907,
+        "mae_vnd": 4199303,
+        "p90_ape": 0.2589539985149064
+      },
+      "lightgbm": {
+        "mape": 0.26436658493440296,
+        "macro_mape": 0.26436658493440296,
+        "mae_vnd": 5749973,
+        "p90_ape": 0.26436658493440296
+      }
+    },
+    "reason": "Needs independent forward windows and support"
+  },
+  "level": {
+    "status": "shadow",
+    "label_type": "observed_or_title",
+    "cutoff": "2026-12-12",
+    "train": 586,
+    "test": 132,
+    "held_out_companies": 103,
+    "macro_f1": 0.2916023830218746,
+    "predictions_above_090": 5,
+    "precision_above_090": 1.0,
+    "by_level": {
+      "director": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 2.0
+      },
+      "fresher": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 6.0
+      },
+      "intern": {
+        "precision": 0.7241379310344828,
+        "recall": 0.7777777777777778,
+        "f1-score": 0.75,
+        "support": 27.0
+      },
+      "junior": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 4.0
+      },
+      "lead": {
+        "precision": 0.4230769230769231,
+        "recall": 0.3793103448275862,
+        "f1-score": 0.4,
+        "support": 29.0
+      },
+      "manager": {
+        "precision": 0.5806451612903226,
+        "recall": 0.6428571428571429,
+        "f1-score": 0.6101694915254238,
+        "support": 28.0
+      },
+      "mid": {
+        "precision": 0.07692307692307693,
+        "recall": 0.2,
+        "f1-score": 0.1111111111111111,
+        "support": 5.0
+      },
+      "senior": {
+        "precision": 0.5714285714285714,
+        "recall": 0.3870967741935484,
+        "f1-score": 0.46153846153846156,
+        "support": 31.0
+      }
+    },
+    "reason": "Independent verified labels required before promotion"
+  }
+}

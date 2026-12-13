@@ -36,7 +36,7 @@ class SalaryFeatureEncoder:
     def _categories(rows: list[dict[str, Any]]) -> list[list[str]]:
         return [
             [
-                str(row.get("job_level") or "mid"),
+                str(row.get("job_level") or "unknown"),
                 normalize_location(str(row.get("location") or "")) or "unknown",
                 canonical_role(row.get("title_normalized")) or "other",
             ]
@@ -49,7 +49,13 @@ class SalaryFeatureEncoder:
         from scipy.sparse import csr_matrix
 
         values = np.asarray(
-            [[max(0.0, float(row.get("experience_years") or 0))] for row in rows],
+            [
+                [
+                    max(0.0, float(row.get("experience_years") or 0)),
+                    float(row.get("experience_years") is None),
+                ]
+                for row in rows
+            ],
             dtype=np.float32,
         )
         return csr_matrix(values)

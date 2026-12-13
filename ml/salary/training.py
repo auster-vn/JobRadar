@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from statistics import median
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -15,7 +16,7 @@ from ml.features.salary_features import SalaryFeatureEncoder
 from ml.salary.model import SalaryPredictor
 from ml.salary.readiness import assess_salary_data_readiness
 from nlp.location_normalizer import normalize_location
-from nlp.title_normalizer import canonical_role
+from nlp.title_normalizer import canonical_role, explicit_level
 
 MIN_TRAINING_ROWS = 200
 MIN_TEST_ROWS = 50
@@ -37,11 +38,14 @@ salary_rows AS (
     jobs.platform AS source, true AS is_live,
     historical_dates.first_observed_on IS NOT NULL AS retained_history,
     jobs.title, jobs.title_normalized, jobs.job_level, jobs.location[1] AS location,
-    coalesce(jobs.experience_years_min, 0) AS experience_years,
+    jobs.experience_years_min AS experience_years,
+    jobs.created_at AS first_seen_at,
+    md5(concat_ws('|',jobs.company_id,lower(trim(jobs.title)),jobs.location[1])) AS duplicate_group,
     jobs.skills_required,
     coalesce(
-      least(jobs.posted_at::date, historical_dates.first_observed_on),
-      jobs.posted_at::date,
+      least((jobs.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+            historical_dates.first_observed_on),
+      (jobs.posted_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
       historical_dates.first_observed_on
     ) AS source_snapshot_date,
     jobs.salary_currency, jobs.salary_min, jobs.salary_max
@@ -49,16 +53,20 @@ salary_rows AS (
   LEFT JOIN historical_dates
     ON historical_dates.source = jobs.platform
    AND historical_dates.source_record_id = jobs.platform_job_id
-  WHERE jobs.salary_min IS NOT NULL OR jobs.salary_max IS NOT NULL
+  WHERE jobs.platform IN ('itviec','topcv','vietnamworks')
+    AND jobs.salary_currency='VND' AND NOT jobs.salary_negotiable
+    AND (jobs.salary_min IS NOT NULL OR jobs.salary_max IS NOT NULL)
   UNION ALL
   SELECT source || ':' || source_record_id AS source_key,
     source, false AS is_live, true AS retained_history,
     title, title_normalized, job_level, location,
-    coalesce(experience_years_min, 0) AS experience_years,
+    experience_years_min AS experience_years,
+    NULL::timestamptz AS first_seen_at, NULL::text AS duplicate_group,
     skills AS skills_required, source_snapshot_date, 'VND' AS salary_currency,
     salary_min, salary_max
   FROM salary_observations AS observations
-  WHERE (salary_min IS NOT NULL OR salary_max IS NOT NULL)
+  WHERE source IN ('topcv','topcv_archive','vietnamworks','vietjobs_vinuniversity')
+    AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
     AND NOT EXISTS (
       SELECT 1
       FROM jobs
@@ -69,13 +77,16 @@ salary_rows AS (
 )
 SELECT source_key, source, is_live, title, title_normalized, job_level,
   location, experience_years, skills_required, source_snapshot_date,
-  salary_currency,
+  salary_currency, first_seen_at, duplicate_group,
   CASE WHEN salary_min IS NOT NULL AND salary_max IS NOT NULL
     THEN (salary_min + salary_max) / 2
     ELSE coalesce(salary_min, salary_max)
   END AS salary_midpoint
 FROM salary_rows
 WHERE source_snapshot_date IS NOT NULL
+  AND source_snapshot_date <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+  AND salary_min BETWEEN 1000000 AND salary_max AND salary_max <= 200000000
+  AND job_level IS NOT NULL
   AND CASE WHEN salary_min IS NOT NULL AND salary_max IS NOT NULL
     THEN (salary_min + salary_max) / 2
     ELSE coalesce(salary_min, salary_max)
@@ -83,11 +94,13 @@ WHERE source_snapshot_date IS NOT NULL
   AND (
     (
       is_live AND NOT retained_history
-      AND source_snapshot_date >= current_date - interval '6 months'
+      AND source_snapshot_date >=
+        (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '6 months'
     )
     OR (
       (NOT is_live OR retained_history)
-      AND source_snapshot_date >= current_date - interval '24 months'
+      AND source_snapshot_date >=
+        (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - interval '24 months'
     )
   )
 ORDER BY source_snapshot_date, source_key
@@ -204,7 +217,13 @@ def _log_run(metrics: dict[str, float | int | str], status: str, artifact_dir: P
 async def load_salary_rows() -> list[dict[str, Any]]:
     async with session_factory() as session:
         result = await session.execute(text(SALARY_ROWS_SQL))
-        return [dict(row) for row in result.mappings()]
+        rows = [dict(row) for row in result.mappings()]
+        # Earlier snapshots inferred mid for any unmarked title. Never train on that default.
+        return [
+            row
+            for row in rows
+            if row["is_live"] or explicit_level(row["title"]) == row["job_level"]
+        ]
 
 
 def _observation_date(row: dict[str, Any]) -> date:
@@ -222,6 +241,11 @@ def split_salary_rows(
     rows: Sequence[dict[str, Any]],
     frozen_holdout: FrozenHoldout | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    if any(
+        row.get("source") == "demo" or str(row.get("source_key")).startswith("demo:")
+        for row in rows
+    ):
+        raise ValueError("Demo data cannot enter salary training")
     ordered = sorted(
         rows,
         key=lambda row: (_observation_date(row), str(row["source_key"])),
@@ -233,26 +257,51 @@ def split_salary_rows(
             raise ValueError(
                 f"frozen holdout is missing {len(missing_keys)} source keys from salary data"
             )
-        train = [row for row in ordered if str(row["source_key"]) not in frozen_holdout.source_keys]
+        cutoff_time = datetime.fromisoformat(frozen_holdout.first_seen_at)
+        train = [
+            row
+            for row in ordered
+            if str(row["source_key"]) not in frozen_holdout.source_keys
+            and _observation_date(row) <= cutoff_time.date()
+            and (not row.get("first_seen_at") or row["first_seen_at"] < cutoff_time)
+        ]
         test_rows = [row for row in ordered if str(row["source_key"]) in frozen_holdout.source_keys]
+        held_groups = {r["duplicate_group"] for r in test_rows if r.get("duplicate_group")}
+        train = [r for r in train if r.get("duplicate_group") not in held_groups]
         return train, test_rows, f"temporal:first_seen_at={frozen_holdout.first_seen_at}"
-    dates = sorted({_observation_date(row) for row in ordered})
+
+    def available_day(row: dict[str, Any]) -> date:
+        seen = row.get("first_seen_at")
+        if not seen:
+            return _observation_date(row)
+        if not isinstance(seen, datetime) or seen.tzinfo is None:
+            raise ValueError("first_seen_at must be a timezone-aware datetime")
+        return max(_observation_date(row), seen.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date())
+
+    dates = sorted({available_day(row) for row in ordered})
     temporal_candidates: list[tuple[int, date]] = []
     target_test_size = max(MIN_TEST_ROWS, round(len(ordered) * 0.2))
     for cutoff in dates[1:]:
-        test_size = sum(_observation_date(row) >= cutoff for row in ordered)
+        test_size = sum(available_day(row) >= cutoff for row in ordered)
         train_size = len(ordered) - test_size
         if train_size >= MIN_TRAINING_ROWS and test_size >= MIN_TEST_ROWS:
             temporal_candidates.append((abs(test_size - target_test_size), cutoff))
     if temporal_candidates:
         cutoff = min(temporal_candidates)[1]
-        train = [row for row in ordered if _observation_date(row) < cutoff]
-        test_rows = [row for row in ordered if _observation_date(row) >= cutoff]
+        test_rows = [row for row in ordered if available_day(row) >= cutoff]
+        held_groups = {r["duplicate_group"] for r in test_rows if r.get("duplicate_group")}
+        train = [
+            row
+            for row in ordered
+            if available_day(row) < cutoff and row.get("duplicate_group") not in held_groups
+        ]
         return train, test_rows, f"temporal:{cutoff.isoformat()}"
 
     train, test_rows = [], []
     for row in ordered:
-        digest = hashlib.sha256(str(row["source_key"]).encode()).digest()
+        digest = hashlib.sha256(
+            str(row.get("duplicate_group") or row["source_key"]).encode()
+        ).digest()
         (test_rows if int.from_bytes(digest[:4]) % 5 == 0 else train).append(row)
     return train, test_rows, "stable_source_hash_80_20"
 
@@ -261,9 +310,9 @@ def _benchmark_segment(row: dict[str, Any]) -> tuple[str, str, str] | None:
     normalized_title = str(row.get("title_normalized") or "").strip()
     role = canonical_role(normalized_title) or normalized_title
     location = normalize_location(str(row.get("location") or "")) or "unknown"
-    if not role:
+    if not role or not row.get("job_level") or location == "unknown":
         return None
-    return role, str(row.get("job_level") or "mid"), location
+    return role, str(row["job_level"]), location
 
 
 def build_market_benchmark_rows(
@@ -374,7 +423,7 @@ def publication_gate_failures(test_mape: float, data_readiness: dict[str, Any]) 
 
 
 def _calibration_fold(row: dict[str, Any]) -> int:
-    digest = hashlib.sha256(str(row["source_key"]).encode()).digest()
+    digest = hashlib.sha256(str(row.get("duplicate_group") or row["source_key"]).encode()).digest()
     return int.from_bytes(digest[4:8]) % CALIBRATION_FOLDS
 
 
@@ -387,6 +436,8 @@ def calibrate_quantile_offsets(rows: Sequence[dict[str, Any]]) -> tuple[float, f
     for fold in range(CALIBRATION_FOLDS):
         fold_train = [row for row in rows if _calibration_fold(row) != fold]
         fold_validation = [row for row in rows if _calibration_fold(row) == fold]
+        fold_train, _ = build_market_benchmark_rows(fold_train)
+        fold_validation, _ = build_market_benchmark_rows(fold_validation)
         if not fold_train or not fold_validation:
             continue
         encoder = SalaryFeatureEncoder()
@@ -398,8 +449,8 @@ def calibrate_quantile_offsets(rows: Sequence[dict[str, Any]]) -> tuple[float, f
         targets = _targets(fold_validation)
         lower_residuals.extend((targets - predictions["salary_p25"]).tolist())
         upper_residuals.extend((targets - predictions["salary_p75"]).tolist())
-    if len(lower_residuals) != len(rows) or len(upper_residuals) != len(rows):
-        raise RuntimeError("out-of-fold salary calibration did not cover every training row")
+    if len(lower_residuals) < MIN_TEST_ROWS or len(lower_residuals) != len(upper_residuals):
+        raise RuntimeError("not enough independent out-of-fold calibration targets")
     return (
         float(np.quantile(lower_residuals, 0.25)),
         float(np.quantile(upper_residuals, 0.75)),
@@ -454,6 +505,8 @@ def train_and_evaluate(
     rows: Sequence[dict[str, Any]],
     output_dir: Path = Path("artifacts/salary"),
     frozen_holdout: FrozenHoldout | None = None,
+    *,
+    validation_windows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if len(rows) < MIN_TRAINING_ROWS + MIN_TEST_ROWS:
         return {
@@ -468,6 +521,15 @@ def train_and_evaluate(
     from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error, r2_score
 
     source_revision = get_settings().source_revision
+    if frozen_holdout:
+        missing = frozen_holdout.source_keys.difference(str(r["source_key"]) for r in rows)
+        if missing:
+            return {
+                "status": "skipped",
+                "reason": "holdout_incompatible_with_eligible_rows",
+                "missing_keys": len(missing),
+                "holdout": frozen_holdout.cohort_id,
+            }
     raw_train_rows, raw_test_rows, split_strategy = split_salary_rows(rows, frozen_holdout)
     data_readiness = assess_salary_data_readiness(rows, segment_rows=raw_train_rows)
     train_rows, train_segment_count = build_market_benchmark_rows(raw_train_rows)
@@ -490,7 +552,7 @@ def train_and_evaluate(
             "data_readiness": data_readiness,
         }
 
-    q25_offset, q75_offset = calibrate_quantile_offsets(train_rows)
+    q25_offset, q75_offset = calibrate_quantile_offsets(raw_train_rows)
     interval_radius, interval_strategy, interval_calibration_size = calibrate_interval_radius(
         raw_train_rows
     )
@@ -507,11 +569,20 @@ def train_and_evaluate(
     mean_predictions = predictions["salary_estimate"]
     diagnostics = evaluation_diagnostics(train_rows, test_rows, target_test, mean_predictions)
     baseline = np.full(len(test_rows), np.median(target_train))
+    train_medians = {row["benchmark_segment"]: row["salary_midpoint"] for row in train_rows}
+    by_segment = np.asarray(
+        [
+            train_medians.get(row["benchmark_segment"], baseline[i])
+            for i, row in enumerate(test_rows)
+        ]
+    )
     metrics: dict[str, float | int | str] = {
         "test_mape": float(mean_absolute_percentage_error(target_test, mean_predictions)),
         "test_mae": float(mean_absolute_error(target_test, mean_predictions)),
         "test_r2": float(r2_score(target_test, mean_predictions)),
         "baseline_mape": float(mean_absolute_percentage_error(target_test, baseline)),
+        "segment_baseline_mape": float(mean_absolute_percentage_error(target_test, by_segment)),
+        "segment_baseline_mae": float(mean_absolute_error(target_test, by_segment)),
         "interval_coverage": float(
             np.mean(
                 (target_test >= predictions["salary_p25"])
@@ -566,7 +637,22 @@ def train_and_evaluate(
         ),
         encoding="utf-8",
     )
+    from ml.market_evaluation import release_eligible
+
     failed_gates = publication_gate_failures(float(metrics["test_mape"]), data_readiness)
+    if float(metrics["test_mape"]) >= float(metrics["segment_baseline_mape"]) or (
+        float(metrics["test_mae"]) > float(metrics["segment_baseline_mae"])
+    ):
+        failed_gates.append("segment_baseline")
+    supported = validation_windows or []
+    if (
+        not split_strategy.startswith("temporal:")
+        or not source_revision
+        or source_revision == "local"
+        or not all(w.get("source_revision") == source_revision for w in supported[-2:])
+        or not release_eligible(supported, "xgb_ensemble")
+    ):
+        failed_gates.append("verified_forward_windows")
     if failed_gates:
         (candidate_dir / "metadata.json").write_text(
             json.dumps(

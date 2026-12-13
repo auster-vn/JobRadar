@@ -78,6 +78,7 @@ def result_sql(
             "started": started,
             "errors": int(failure is not None),
             "normalizer": "it-crawl-v2",
+            "feature_version": "signals-v2",
             "counts": result["counts"],
             "rows": result["rows"],
         }

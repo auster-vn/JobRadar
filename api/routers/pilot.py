@@ -30,6 +30,7 @@ class TeamEvent(BaseModel):
     title: Literal["Backend Developer", "Business Analyst", "QA Engineer"]
     location: Literal["Ha Noi", "Ho Chi Minh"]
     level: Literal["mid"]
+    horizon: Literal["history", "recent"] = "history"
 
 
 @router.post("/vitals", status_code=204)
@@ -63,7 +64,8 @@ async def record_team_event(payload: TeamEvent, session: Session) -> Response:
     size = await session.scalar(
         text("""
             SELECT (s->>'sample_size')::int FROM jobradar_private.report_versions r,
-              jsonb_array_elements(r.payload->'segments') s
+              jsonb_array_elements(CASE WHEN :horizon='recent'
+                THEN r.payload->'recent_segments' ELSE r.payload->'segments' END) s
             WHERE r.version=:version AND s->>'title'=:title AND s->>'location'=:location
               AND s->>'level'=:level
         """),

@@ -18,7 +18,7 @@ export function SalarySpotlight({report}: {report: Report}) {
 
   return <section className="salary-spotlight" aria-labelledby="spotlight-title">
     <h2 id="spotlight-title">Lương {segment.title}</h2>
-    <p className="spotlight-scope">Middle tại {cityName(segment.location)}</p>
+    <p className="spotlight-scope">Lịch sử · Middle tại {cityName(segment.location)}</p>
     {measured ? <>
       <dl className="spotlight-median"><dt>Trung vị</dt>
         <dd><strong>{millions.format(median / 1_000_000)}</strong> triệu đồng/tháng</dd></dl>
